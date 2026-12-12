@@ -61,8 +61,7 @@ where
                 .build(),
             ]
             .spacing(10),
-        )
-        .into();
+        );
 
         // Set to true to debug layout
         if false {

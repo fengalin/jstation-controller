@@ -125,8 +125,7 @@ where
                 selection
             ],
             pedal.spacing(10),
-        )
-        .into();
+        );
 
         // Set to true to debug layout
         if false {
