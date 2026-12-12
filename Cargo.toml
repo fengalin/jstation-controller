@@ -18,7 +18,7 @@ iced_lazy = "0.6.1"
 iced_native = "0.10.3"
 jstation_derive = { path = "jstation_derive" }
 log = { version = "0.4", features = ["release_max_level_info"] }
-midir = "0.9"
+midir = "0.11"
 nom = "7.1.1"
 smallvec = { version = "1.10", features = [ "const_generics", "union" ] }
 smol = "1.3"
