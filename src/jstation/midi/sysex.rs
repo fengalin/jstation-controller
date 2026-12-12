@@ -90,15 +90,15 @@ pub struct Message {
 }
 
 pub fn parse(input: &[u8]) -> IResult<&[u8], Message> {
-    let (i, _) = tag([
+    let (i, _) = tag(&[
         midi::sysex::TAG,
         MANUFACTURER_ID[0],
         MANUFACTURER_ID[1],
         MANUFACTURER_ID[2],
-    ])(input)?;
+    ][..])(input)?;
 
     let (i, chan) = take(1usize)(i)?;
-    let (i, _) = tag([PRODUCT_ID])(i)?;
+    let (i, _) = tag(&[PRODUCT_ID][..])(i)?;
 
     let mut checksum = CHECKSUM_INIT ^ chan[0] ^ PRODUCT_ID;
 
@@ -113,7 +113,7 @@ pub fn parse(input: &[u8]) -> IResult<&[u8], Message> {
         return Err(nom::Err::Failure(Error::new(i, error::ErrorKind::Verify)));
     }
 
-    let (i, _) = tag([midi::sysex::END_TAG])(i)?;
+    let (i, _) = tag(&[midi::sysex::END_TAG][..])(i)?;
 
     Ok((
         i,

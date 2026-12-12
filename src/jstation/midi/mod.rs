@@ -9,7 +9,7 @@ pub use sysex::{
     take_split_bytes_u8, take_u8, BufferBuilder,
 };
 
-use nom::{branch::alt, IResult};
+use nom::{branch::alt, IResult, Parser};
 use std::sync::Arc;
 
 use crate::midi;
@@ -43,5 +43,5 @@ fn parse_sysex(i: &[u8]) -> IResult<&[u8], Message> {
 }
 
 pub fn parse_raw_midi_msg(i: &[u8]) -> IResult<&[u8], Message> {
-    alt((parse_sysex, parse_midi_channel_voice))(i)
+    alt((parse_sysex, parse_midi_channel_voice)).parse(i)
 }
