@@ -349,8 +349,8 @@ impl<'a> ToTokens for ConstRange<'a> {
 
                         impl #param {
                             pub fn #names_method() -> &'static [#named_param] {
-                                static LIST: once_cell::sync::Lazy<Vec<#named_param>> =
-                                    once_cell::sync::Lazy::new(|| {
+                                static LIST: std::sync::LazyLock<Vec<#named_param>> =
+                                    std::sync::LazyLock::new(|| {
                                         use crate::jstation::data::ConstRangeParameter;
 
                                         assert_eq!(

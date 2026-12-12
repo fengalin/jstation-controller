@@ -1,11 +1,16 @@
-use std::{borrow::Cow, cell::RefCell, future, rc::Rc, sync::Arc};
+use std::{
+    borrow::Cow,
+    cell::RefCell,
+    future,
+    rc::Rc,
+    sync::{Arc, LazyLock},
+};
 
 use iced::{
     widget::{column, container, horizontal_space, row, scrollable, vertical_space, Column, Text},
     Alignment, Application, Command, Element, Length, Theme,
 };
 use iced_native::command;
-use once_cell::sync::Lazy;
 use smol::future::FutureExt;
 
 use crate::jstation::{
@@ -16,10 +21,10 @@ use crate::jstation::{
 use crate::midi;
 use crate::ui::{self, style, widget};
 
-pub static APP_NAME: Lazy<Arc<str>> = Lazy::new(|| "J-Station Controller".into());
+pub static APP_NAME: LazyLock<Arc<str>> = LazyLock::new(|| "J-Station Controller".into());
 
-static PROGRAMS_BANKS: Lazy<Cow<'static, [ProgramsBank]>> =
-    Lazy::new(|| vec![ProgramsBank::User, ProgramsBank::Factory].into());
+static PROGRAMS_BANKS: LazyLock<Cow<'static, [ProgramsBank]>> =
+    LazyLock::new(|| vec![ProgramsBank::User, ProgramsBank::Factory].into());
 
 pub struct App {
     jstation: ui::JStation,

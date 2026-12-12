@@ -1,4 +1,9 @@
-use std::{borrow::Cow, cell::RefCell, rc::Rc, sync::Arc};
+use std::{
+    borrow::Cow,
+    cell::RefCell,
+    rc::Rc,
+    sync::{Arc, LazyLock},
+};
 
 use iced::{
     widget::{column, row, text},
@@ -6,13 +11,11 @@ use iced::{
 };
 use iced_lazy::{self, Component};
 
-use once_cell::sync::Lazy;
-
 use crate::jstation;
 use crate::midi::{self, port::Direction};
 use crate::ui;
 
-static DISCONNECTED: Lazy<Arc<str>> = Lazy::new(|| "Disconnected".into());
+static DISCONNECTED: LazyLock<Arc<str>> = LazyLock::new(|| "Disconnected".into());
 
 #[derive(Debug)]
 pub struct DirectionalPorts {
