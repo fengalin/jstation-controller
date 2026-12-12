@@ -1,8 +1,8 @@
+use iced::widget::Component;
 use iced::{
-    widget::{column, row, text, vertical_space},
+    widget::{column, row, space, text},
     Element, Length,
 };
-use iced_lazy::{self, Component};
 
 use crate::jstation::{
     data::dsp::{reverb, Reverb},
@@ -20,31 +20,36 @@ impl Panel {
     }
 }
 
-impl<Message> Component<Message, iced::Renderer> for Panel
+impl<Message> Component<Message> for Panel
 where
     Message: From<reverb::Parameter>,
 {
     type State = ();
-    type Event = reverb::Parameter;
+    // `None` is emitted by knob/slider widgets for gestures that carry no value.
+    type Event = Option<reverb::Parameter>;
 
-    fn update(&mut self, _state: &mut Self::State, event: reverb::Parameter) -> Option<Message> {
-        self.reverb.set(event).map(Message::from)
+    fn update(
+        &mut self,
+        _state: &mut Self::State,
+        event: Option<reverb::Parameter>,
+    ) -> Option<Message> {
+        self.reverb.set(event?).map(Message::from)
     }
 
-    fn view(&self, _state: &Self::State) -> Element<'_, reverb::Parameter> {
+    fn view(&self, _state: &Self::State) -> Element<'_, Option<reverb::Parameter>> {
         use reverb::Parameter::*;
 
         let title_area = column![
             text("Reverb"),
-            vertical_space(Length::Fixed(10f32)),
+            space().height(Length::Fixed(10f32)),
             row![
                 ui::toggler(self.reverb.switch.into(), |is_on| {
-                    reverb::Parameter::Switch(is_on.into())
+                    Some(reverb::Parameter::Switch(is_on.into()))
                 }),
                 ui::pick_list(
                     reverb::Type::names(),
                     Some(self.reverb.typ.name()),
-                    |name| { name.param().into() },
+                    |name| Some(name.param().into()),
                 ),
             ]
             .spacing(15),
@@ -84,11 +89,11 @@ where
     }
 }
 
-impl<'a, Message> From<Panel> for Element<'a, Message, iced::Renderer>
+impl<'a, Message> From<Panel> for Element<'a, Message>
 where
     Message: 'a + From<reverb::Parameter>,
 {
     fn from(panel: Panel) -> Self {
-        iced_lazy::component(panel)
+        iced::widget::component(panel)
     }
 }

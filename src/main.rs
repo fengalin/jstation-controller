@@ -14,13 +14,14 @@ pub fn main() -> iced::Result {
         .filter_module("jstation_controller", log::LevelFilter::Debug)
         .init();
 
-    use iced::Application;
-    ui::App::run(iced::Settings {
-        id: Some("org.fengalin.jstation-controller".to_string()),
-        window: iced::window::Settings {
-            size: (800, 800),
+    iced::application(app::App::boot, app::App::update, app::App::view)
+        .title(app::App::title)
+        .theme(app::App::theme)
+        .subscription(app::App::subscription)
+        .window_size((800, 800))
+        .settings(iced::Settings {
+            id: Some("org.fengalin.jstation-controller".to_string()),
             ..Default::default()
-        },
-        ..Default::default()
-    })
+        })
+        .run()
 }

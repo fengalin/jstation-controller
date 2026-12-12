@@ -1,8 +1,8 @@
+use iced::widget::Component;
 use iced::{
-    widget::{column, horizontal_space, row, text, vertical_space},
+    widget::{column, row, space, text},
     Element, Length,
 };
-use iced_lazy::{self, Component};
 
 use crate::jstation::{
     data::dsp::{
@@ -28,16 +28,21 @@ impl Panel {
     }
 }
 
-impl<Message> Component<Message, iced::Renderer> for Panel
+impl<Message> Component<Message> for Panel
 where
     Message: From<dsp::Parameter>,
 {
     type State = ();
-    type Event = dsp::Parameter;
+    // `None` is emitted by knob/slider widgets for gestures that carry no value.
+    type Event = Option<dsp::Parameter>;
 
-    fn update(&mut self, _state: &mut Self::State, event: dsp::Parameter) -> Option<Message> {
+    fn update(
+        &mut self,
+        _state: &mut Self::State,
+        event: Option<dsp::Parameter>,
+    ) -> Option<Message> {
         use dsp::Parameter::*;
-        match event {
+        match event? {
             Expression(param) => self.expression.set(param).map(dsp::Parameter::from),
             Pedal(param) => self.pedal.set(param).map(dsp::Parameter::from),
             Wah(param) => self.wah.set(param).map(dsp::Parameter::from),
@@ -46,20 +51,20 @@ where
         .map(Message::from)
     }
 
-    fn view(&self, _state: &Self::State) -> Element<'_, dsp::Parameter> {
+    fn view(&self, _state: &Self::State) -> Element<'_, Option<dsp::Parameter>> {
         use dsp::Parameter::*;
 
         let mut selection = row![column![
-            vertical_space(Length::Fixed(3f32)),
+            space().height(Length::Fixed(3f32)),
             ui::radio(
                 "Expr.",
                 wah::Switch::FALSE,
                 Some(self.wah.switch),
-                |is_wah| Wah(is_wah.into())
+                |is_wah| Some(Wah(is_wah.into()))
             ),
-            vertical_space(Length::Fixed(6f32)),
+            space().height(Length::Fixed(6f32)),
             ui::radio("Wah", wah::Switch::TRUE, Some(self.wah.switch), |is_wah| {
-                Wah(is_wah.into())
+                Some(Wah(is_wah.into()))
             }),
         ]];
 
@@ -75,11 +80,11 @@ where
                 .build(),
             ]
         } else {
-            selection = selection.push(horizontal_space(Length::Fixed(10f32)));
+            selection = selection.push(space().width(Length::Fixed(10f32)));
             selection = selection.push(ui::pick_list(
                 expression::Assignment::names(),
                 Some(self.expression.assignment.name()),
-                |name| Expression(name.param().into()),
+                |name| Some(Expression(name.param().into())),
             ));
 
             row![
@@ -101,13 +106,13 @@ where
             } else {
                 "Expression"
             }),
-            vertical_space(Length::Fixed(2f32)),
+            space().height(Length::Fixed(2f32)),
             ui::hslider(self.pedal.expression, |normal| Pedal(
                 pedal::Expression::from_normal(normal).into()
             )),
-            vertical_space(Length::Fixed(7f32)),
+            space().height(Length::Fixed(7f32)),
             ui::label("Volume"),
-            vertical_space(Length::Fixed(2f32)),
+            space().height(Length::Fixed(2f32)),
             ui::hslider(self.pedal.volume, |normal| Pedal(
                 pedal::Volume::from_normal(normal).into()
             )),
@@ -116,7 +121,7 @@ where
         let content: Element<_> = ui::dsp(
             column![
                 text("Pedal"),
-                vertical_space(Length::Fixed(10f32)),
+                space().height(Length::Fixed(10f32)),
                 selection
             ],
             pedal.spacing(10),
@@ -132,11 +137,11 @@ where
     }
 }
 
-impl<'a, Message> From<Panel> for Element<'a, Message, iced::Renderer>
+impl<'a, Message> From<Panel> for Element<'a, Message>
 where
     Message: 'a + From<dsp::Parameter>,
 {
     fn from(panel: Panel) -> Self {
-        iced_lazy::component(panel)
+        iced::widget::component(panel)
     }
 }

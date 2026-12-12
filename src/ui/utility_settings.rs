@@ -1,8 +1,9 @@
+use iced::widget::Component;
 use iced::{
-    widget::{column, horizontal_space, row, vertical_space},
-    Alignment, Element, Length,
+    alignment,
+    widget::{column, row, space},
+    Element, Length,
 };
-use iced_lazy::{self, Component};
 
 use crate::jstation::{
     data::dsp::{utility_settings, UtilitySettings},
@@ -46,14 +47,15 @@ impl<'a, Message> Panel<'a, Message> {
     }
 }
 
-impl<'a, Message> Component<Message, iced::Renderer> for Panel<'a, Message> {
+impl<'a, Message> Component<Message> for Panel<'a, Message> {
     type State = ();
-    type Event = PrivEvent;
+    // `None` is emitted by knob/slider widgets for gestures that carry no value.
+    type Event = Option<PrivEvent>;
 
-    fn update(&mut self, _state: &mut Self::State, event: PrivEvent) -> Option<Message> {
+    fn update(&mut self, _state: &mut Self::State, event: Option<PrivEvent>) -> Option<Message> {
         use PrivEvent::*;
 
-        match event {
+        match event? {
             Stereo(is_checked) => self.settings.stereo_mono = is_checked,
             DryTrack(is_checked) => self.settings.dry_track = is_checked,
             DigitalOutLevel(digital_out_level) => {
@@ -86,28 +88,32 @@ impl<'a, Message> Component<Message, iced::Renderer> for Panel<'a, Message> {
         Some((self.on_change)(Event::UtilitySettings(self.settings)))
     }
 
-    fn view(&self, _state: &Self::State) -> Element<'_, PrivEvent> {
+    fn view(&self, _state: &Self::State) -> Element<'_, Option<PrivEvent>> {
         use PrivEvent::*;
 
         let content: Element<_> = column![
             row![
                 column![
-                    ui::settings_checkbox("Stereo", self.settings.stereo_mono, Stereo),
-                    vertical_space(Length::Fixed(10f32)),
-                    ui::settings_checkbox("Dry Track", self.settings.dry_track, DryTrack),
+                    ui::settings_checkbox("Stereo", self.settings.stereo_mono, |b| Some(Stereo(b))),
+                    space().height(Length::Fixed(10f32)),
+                    ui::settings_checkbox("Dry Track", self.settings.dry_track, |b| Some(
+                        DryTrack(b)
+                    )),
                 ],
-                horizontal_space(Length::Fixed(10f32)),
+                space().width(Length::Fixed(10f32)),
                 column![
                     ui::settings_checkbox(
                         "Global Cabinet",
                         self.settings.global_cabinet,
-                        GlobalCabinet,
+                        |b| Some(GlobalCabinet(b)),
                     ),
-                    vertical_space(Length::Fixed(10f32)),
-                    ui::settings_checkbox("Midi Merge", self.settings.midi_merge, MidiMerge),
+                    space().height(Length::Fixed(10f32)),
+                    ui::settings_checkbox("Midi Merge", self.settings.midi_merge, |b| Some(
+                        MidiMerge(b)
+                    )),
                 ],
             ],
-            vertical_space(Length::Fixed(30f32)),
+            space().height(Length::Fixed(30f32)),
             column![row![
                 ui::knob(self.settings.midi_channel, |normal| {
                     MidiChannel(utility_settings::MidiChannel::from_normal(normal))
@@ -115,7 +121,7 @@ impl<'a, Message> Component<Message, iced::Renderer> for Panel<'a, Message> {
                 .name("Midi chan")
                 .on_release(|| Some(MidiChannelReleased))
                 .build(),
-                horizontal_space(Length::Fixed(30f32)),
+                space().width(Length::Fixed(30f32)),
                 ui::knob(self.settings.digital_out_level, |normal| {
                     DigitalOutLevel(utility_settings::DigitalOutLevel::from_normal(normal))
                 })
@@ -123,7 +129,7 @@ impl<'a, Message> Component<Message, iced::Renderer> for Panel<'a, Message> {
                 .on_release(|| Some(MidiChannelReleased))
                 .build(),
             ]]
-            .align_items(Alignment::Center),
+            .align_x(alignment::Horizontal::Center),
         ]
         .width(Length::Fill)
         .into();
@@ -137,8 +143,8 @@ impl<'a, Message> Component<Message, iced::Renderer> for Panel<'a, Message> {
     }
 }
 
-impl<'a, Message: 'a> From<Panel<'a, Message>> for Element<'a, Message, iced::Renderer> {
+impl<'a, Message: 'a> From<Panel<'a, Message>> for Element<'a, Message> {
     fn from(panel: Panel<'a, Message>) -> Self {
-        iced_lazy::component(panel)
+        iced::widget::component(panel)
     }
 }

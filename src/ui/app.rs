@@ -1,17 +1,15 @@
 use std::{
     borrow::Cow,
     cell::RefCell,
-    future,
     rc::Rc,
     sync::{Arc, LazyLock},
 };
 
 use iced::{
-    widget::{column, container, horizontal_space, row, scrollable, vertical_space, Column, Text},
-    Alignment, Application, Command, Element, Length, Theme,
+    alignment,
+    widget::{column, container, row, scrollable, space, Column, Text},
+    Element, Length, Task, Theme,
 };
-use iced_native::command;
-use smol::future::FutureExt;
 
 use crate::jstation::{
     self,
@@ -41,7 +39,7 @@ impl App {
     fn handle_device_evt(
         &mut self,
         res: Result<jstation::Message, jstation::Error>,
-    ) -> Result<Command<Message>, Error> {
+    ) -> Result<Task<Message>, Error> {
         use jstation::Message::*;
         match res {
             Ok(SysEx(sysex)) => {
@@ -61,9 +59,7 @@ impl App {
                             .expect("Not connected");
                         self.ports.borrow_mut().set_ports(port_in, port_out);
 
-                        return Ok(Command::single(command::Action::Future(
-                            future::ready(Message::HideModal).boxed(),
-                        )));
+                        return Ok(Task::done(Message::HideModal));
                     }
                     _ => self.jstation.handle_device(SysEx(sysex))?,
                 }
@@ -92,7 +88,7 @@ impl App {
             }
         }
 
-        Ok(Command::none())
+        Ok(Task::none())
     }
 
     fn set_status(&mut self, status: impl Into<Cow<'static, str>>) {
@@ -117,13 +113,8 @@ impl App {
     }
 }
 
-impl Application for App {
-    type Message = Message;
-    type Theme = Theme;
-    type Executor = iced::executor::Default;
-    type Flags = ();
-
-    fn new(_flags: ()) -> (App, Command<Message>) {
+impl App {
+    pub fn boot() -> (App, Task<Message>) {
         let mut app = App {
             jstation: ui::JStation::new(),
 
@@ -137,19 +128,14 @@ impl Application for App {
 
         app.refresh_ports();
 
-        (
-            app,
-            Command::single(command::Action::Future(
-                future::ready(Message::StartScan).boxed(),
-            )),
-        )
+        (app, Task::done(Message::StartScan))
     }
 
-    fn title(&self) -> String {
+    pub fn title(&self) -> String {
         APP_NAME.to_string()
     }
 
-    fn theme(&self) -> Self::Theme {
+    pub fn theme(&self) -> Theme {
         if self.use_dark_them {
             Theme::Dark
         } else {
@@ -157,7 +143,7 @@ impl Application for App {
         }
     }
 
-    fn update(&mut self, event: Message) -> Command<Message> {
+    pub fn update(&mut self, event: Message) -> Task<Message> {
         use Message::*;
         let res = match event {
             JStation(res) => match self.handle_device_evt(res) {
@@ -205,7 +191,7 @@ impl Application for App {
                     self.set_status("Couldn't scan for J-Station");
                 }
 
-                return Command::none();
+                return Task::none();
             }
             UtilitySettings(settings) => {
                 self.jstation.update_utility_settings(settings);
@@ -248,14 +234,14 @@ impl Application for App {
             Err(err) => self.show_error(err),
         }
 
-        Command::none()
+        Task::none()
     }
 
-    fn subscription(&self) -> iced::Subscription<Message> {
+    pub fn subscription(&self) -> iced::Subscription<Message> {
         self.jstation.subscription().map(Message::JStation)
     }
 
-    fn view(&self) -> Element<'_, Message> {
+    pub fn view(&self) -> Element<'_, Message> {
         use Message::*;
 
         let content: Element<_> = match self.panel {
@@ -280,7 +266,7 @@ impl Application for App {
 
                 dsp = dsp.push(row![
                     ui::dsp_keep_width(ui::cabinet::Panel::new(self.jstation.dsp().cabinet)),
-                    horizontal_space(Length::Fixed(10f32)),
+                    space().width(Length::Fixed(10f32)),
                     ui::dsp_keep_width(ui::noise_gate::Panel::new(self.jstation.dsp().noise_gate)),
                 ]);
 
@@ -304,7 +290,7 @@ impl Application for App {
 
                             iced::widget::Button::new(row![
                                 ui::value_label(prog_id.nb().to_string()),
-                                horizontal_space(Length::Fixed(5f32)),
+                                space().width(Length::Fixed(5f32)),
                                 ui::value_label(
                                     self.jstation
                                         .get_program(prog_id)
@@ -314,29 +300,29 @@ impl Application for App {
                                 .width(Length::Fill),
                             ])
                             .on_press(SelectProgram(prog_id))
-                            .style(style.into())
+                            .style(style.style_fn())
                             .into()
                         })
-                        .collect(),
+                        .collect::<Vec<Element<_>>>(),
                 );
 
                 let mut left_header = row![
                     ui::button("Settings...")
                         .on_press(ShowUtilitySettings)
-                        .style(style::Button::Default.into()),
-                    horizontal_space(Length::Fixed(10f32)),
+                        .style(style::Button::Default.style_fn()),
+                    space().width(Length::Fixed(10f32)),
                     ui::button("MIDI...")
                         .on_press(ShowMidiConnection)
-                        .style(style::Button::Default.into()),
-                    horizontal_space(Length::Fixed(10f32)),
+                        .style(style::Button::Default.style_fn()),
+                    space().width(Length::Fixed(10f32)),
                     ui::button("Tuner...")
                         .on_press(ShowTuner)
-                        .style(style::Button::Default.into()),
-                    horizontal_space(Length::Fixed(20f32)),
+                        .style(style::Button::Default.style_fn()),
+                    space().width(Length::Fixed(20f32)),
                     ui::text_input("program name", self.jstation.dsp().name.as_str())
                         .on_input(Rename)
                         .width(Length::Fixed(300f32)),
-                    horizontal_space(Length::Fill),
+                    space().width(Length::Fill),
                 ]
                 .width(widget::DEFAULT_DSP_WIDTH);
 
@@ -345,15 +331,15 @@ impl Application for App {
                         left_header = left_header.push(
                             ui::button("Undo")
                                 .on_press(Undo)
-                                .style(style::Button::Default.into()),
+                                .style(style::Button::Default.style_fn()),
                         );
-                        left_header = left_header.push(horizontal_space(Length::Fixed(10f32)));
+                        left_header = left_header.push(space().width(Length::Fixed(10f32)));
                     }
 
                     left_header = left_header.push(
                         ui::button("Store...")
                             .on_press(ShowStoreTo)
-                            .style(style::Button::Active.into()),
+                            .style(style::Button::Active.style_fn()),
                     );
                 }
 
@@ -367,13 +353,13 @@ impl Application for App {
                 column![
                     row![
                         left_header,
-                        horizontal_space(widget::DSP_PROGRAM_SPACING),
+                        space().width(widget::DSP_PROGRAM_SPACING),
                         right_header
                     ],
-                    vertical_space(Length::Fixed(10f32)),
+                    space().height(Length::Fixed(10f32)),
                     row![
                         scrollable(dsp),
-                        horizontal_space(widget::DSP_PROGRAM_SPACING),
+                        space().width(widget::DSP_PROGRAM_SPACING),
                         scrollable(progs),
                     ],
                 ]
@@ -397,7 +383,7 @@ impl Application for App {
 
                             iced::widget::Button::new(row![
                                 ui::value_label(prog_id.nb().to_string()),
-                                horizontal_space(Length::Fixed(5f32)),
+                                space().width(Length::Fixed(5f32)),
                                 ui::value_label(
                                     self.jstation
                                         .get_program(prog_id)
@@ -407,10 +393,10 @@ impl Application for App {
                                 .width(Length::Fill),
                             ])
                             .on_press(StoreTo(prog_id.nb()))
-                            .style(style.into())
+                            .style(style.style_fn())
                             .into()
                         })
-                        .collect(),
+                        .collect::<Vec<Element<_>>>(),
                 ));
 
                 ui::modal("Store to...", progs, HideModal).into()
@@ -419,12 +405,12 @@ impl Application for App {
                 "MIDI Connection",
                 column![
                     ui::midi::Panel::new(self.ports.clone(), Midi),
-                    vertical_space(Length::Fixed(20f32)),
+                    space().height(Length::Fixed(20f32)),
                     ui::button("Scan")
                         .on_press(StartScan)
-                        .style(style::Button::Default.into()),
+                        .style(style::Button::Default.style_fn()),
                 ]
-                .align_items(Alignment::End),
+                .align_x(alignment::Horizontal::Right),
                 HideModal,
             )
             .into(),
@@ -432,7 +418,7 @@ impl Application for App {
                 "Tuner On",
                 ui::button("Done")
                     .on_press(HideModal)
-                    .style(style::Button::Active.into()),
+                    .style(style::Button::Active.style_fn()),
                 HideModal,
             )
             .into(),
@@ -449,7 +435,7 @@ impl Application for App {
 
         let content: Element<_> = container(column![
             content,
-            vertical_space(Length::Fill),
+            space().height(Length::Fill),
             row![
                 Text::new(self.status_text.clone())
                     .size(18)
@@ -460,7 +446,7 @@ impl Application for App {
         .padding(10)
         .width(Length::Fill)
         .height(Length::Fill)
-        .style(style::Background)
+        .style(style::background_style)
         .into();
 
         // Set to true to debug layout

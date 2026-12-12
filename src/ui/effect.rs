@@ -1,8 +1,9 @@
+use iced::widget::Component;
 use iced::{
-    widget::{column, row, text, vertical_space},
-    Alignment, Element, Length,
+    alignment,
+    widget::{column, row, space, text},
+    Element, Length,
 };
-use iced_lazy::{self, Component};
 
 use crate::jstation::{
     data::dsp::{effect, Effect},
@@ -20,37 +21,42 @@ impl Panel {
     }
 }
 
-impl<Message> Component<Message, iced::Renderer> for Panel
+impl<Message> Component<Message> for Panel
 where
     Message: From<effect::Parameter>,
 {
     type State = ();
-    type Event = effect::Parameter;
+    // `None` is emitted by knob/slider widgets for gestures that carry no value.
+    type Event = Option<effect::Parameter>;
 
-    fn update(&mut self, _state: &mut Self::State, param: effect::Parameter) -> Option<Message> {
-        self.effect.set(param).map(Message::from)
+    fn update(
+        &mut self,
+        _state: &mut Self::State,
+        param: Option<effect::Parameter>,
+    ) -> Option<Message> {
+        self.effect.set(param?).map(Message::from)
     }
 
-    fn view(&self, _state: &Self::State) -> Element<'_, effect::Parameter> {
+    fn view(&self, _state: &Self::State) -> Element<'_, Option<effect::Parameter>> {
         let title_area = column![
             text("Effect"),
-            vertical_space(Length::Fixed(10f32)),
+            space().height(Length::Fixed(10f32)),
             row![
                 ui::toggler(self.effect.switch.into(), |is_on| {
-                    effect::Parameter::Switch(is_on.into())
+                    Some(effect::Parameter::Switch(is_on.into()))
                 }),
                 ui::pick_list(
                     effect::Type::names(),
                     Some(self.effect.typ.name()),
-                    |name| name.param().into(),
+                    |name| Some(name.param().into()),
                 ),
                 column![
                     ui::radio("Pre", effect::Post::FALSE, Some(self.effect.post), |post| {
-                        post.into()
+                        Some(post.into())
                     }),
-                    vertical_space(Length::Fixed(6f32)),
+                    space().height(Length::Fixed(6f32)),
                     ui::radio("Post", effect::Post::TRUE, Some(self.effect.post), |post| {
-                        post.into()
+                        Some(post.into())
                     }),
                 ],
             ]
@@ -63,7 +69,7 @@ where
         })
         .build(),]
         .spacing(10)
-        .align_items(Alignment::End);
+        .align_y(alignment::Vertical::Bottom);
 
         content = content.push({
             // FIXME could be a pick list for Wah
@@ -118,11 +124,11 @@ where
     }
 }
 
-impl<'a, Message> From<Panel> for Element<'a, Message, iced::Renderer>
+impl<'a, Message> From<Panel> for Element<'a, Message>
 where
     Message: 'a + From<effect::Parameter>,
 {
     fn from(panel: Panel) -> Self {
-        iced_lazy::component(panel)
+        iced::widget::component(panel)
     }
 }

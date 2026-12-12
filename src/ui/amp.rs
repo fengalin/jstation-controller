@@ -1,8 +1,9 @@
+use iced::widget::Component;
 use iced::{
-    widget::{column, horizontal_space, row, text, vertical_space},
-    Alignment, Element, Length,
+    alignment,
+    widget::{column, row, space, text},
+    Element, Length,
 };
-use iced_lazy::{self, Component};
 
 use crate::jstation::{
     data::dsp::{amp, Amp},
@@ -37,16 +38,17 @@ pub struct State {
     show_nick: bool,
 }
 
-impl<Message> Component<Message, iced::Renderer> for Panel
+impl<Message> Component<Message> for Panel
 where
     Message: From<amp::Parameter>,
 {
     type State = State;
-    type Event = Event;
+    // `None` is emitted by knob/slider widgets for gestures that carry no value.
+    type Event = Option<Event>;
 
-    fn update(&mut self, state: &mut Self::State, event: Event) -> Option<Message> {
+    fn update(&mut self, state: &mut Self::State, event: Option<Event>) -> Option<Message> {
         use Event::*;
-        match event {
+        match event? {
             Parameter(param) => self.amp.set(param).map(Message::from),
             MustShowNicks(show_nick) => {
                 state.show_nick = show_nick;
@@ -55,55 +57,57 @@ where
         }
     }
 
-    fn view(&self, state: &Self::State) -> Element<'_, Event> {
+    fn view(&self, state: &Self::State) -> Element<'_, Option<Event>> {
         let mut modeling = column![
             row![
                 ui::amp_cabinet_label(self.amp.modeling.param_name()),
-                ui::checkbox("nick", state.show_nick, Event::MustShowNicks),
+                ui::checkbox("nick", state.show_nick, |show| {
+                    Some(Event::MustShowNicks(show))
+                }),
             ],
-            vertical_space(Length::Fixed(5f32)),
+            space().height(Length::Fixed(5f32)),
         ];
 
         if state.show_nick {
             modeling = modeling.push(ui::pick_list(
                 amp::Modeling::nicks(),
                 Some(self.amp.modeling.nick()),
-                |nick| amp::Parameter::from(nick.param()).into(),
+                |nick| Some(amp::Parameter::from(nick.param()).into()),
             ));
         } else {
             modeling = modeling.push(ui::pick_list(
                 amp::Modeling::names(),
                 Some(self.amp.modeling.name()),
-                |name| amp::Parameter::from(name.param()).into(),
+                |name| Some(amp::Parameter::from(name.param()).into()),
             ));
         }
 
-        let title_area = column![text("Amp"), vertical_space(Length::Fixed(10f32)), modeling];
+        let title_area = column![text("Amp"), space().height(Length::Fixed(10f32)), modeling];
 
         use amp::Parameter::*;
         let content: Element<_> = ui::dsp(
             title_area,
             row![
                 ui::knob(self.amp.gain, |normal| Gain(amp::Gain::from_normal(normal))).build(),
-                horizontal_space(Length::Fixed(15f32)),
+                space().width(Length::Fixed(15f32)),
                 ui::knob(self.amp.bass, |normal| Bass(amp::Bass::from_normal(normal))).build(),
-                horizontal_space(Length::Fixed(10f32)),
+                space().width(Length::Fixed(10f32)),
                 ui::knob(self.amp.middle, |normal| Middle(amp::Middle::from_normal(
                     normal
                 )))
                 .build(),
-                horizontal_space(Length::Fixed(10f32)),
+                space().width(Length::Fixed(10f32)),
                 ui::knob(self.amp.treble, |normal| Treble(amp::Treble::from_normal(
                     normal
                 )))
                 .build(),
-                horizontal_space(Length::Fixed(15f32)),
+                space().width(Length::Fixed(15f32)),
                 ui::knob(self.amp.level, |normal| Level(amp::Level::from_normal(
                     normal
                 )))
                 .build(),
             ]
-            .align_items(Alignment::End),
+            .align_y(alignment::Vertical::Bottom),
         )
         .into();
 
@@ -116,11 +120,11 @@ where
     }
 }
 
-impl<'a, Message> From<Panel> for Element<'a, Message, iced::Renderer>
+impl<'a, Message> From<Panel> for Element<'a, Message>
 where
     Message: 'a + From<amp::Parameter>,
 {
     fn from(panel: Panel) -> Self {
-        iced_lazy::component(panel)
+        iced::widget::component(panel)
     }
 }

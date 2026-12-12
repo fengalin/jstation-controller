@@ -1,8 +1,8 @@
+use iced::widget::Component;
 use iced::{
-    widget::{column, row, text, vertical_space},
+    widget::{column, row, space, text},
     Element, Length,
 };
-use iced_lazy::{self, Component};
 
 use crate::jstation::{
     data::dsp::{cabinet, Cabinet},
@@ -37,16 +37,17 @@ pub struct State {
     show_nick: bool,
 }
 
-impl<Message> Component<Message, iced::Renderer> for Panel
+impl<Message> Component<Message> for Panel
 where
     Message: From<cabinet::Parameter>,
 {
     type State = State;
-    type Event = Event;
+    // `None` is emitted by knob/slider widgets for gestures that carry no value.
+    type Event = Option<Event>;
 
-    fn update(&mut self, state: &mut Self::State, event: Event) -> Option<Message> {
+    fn update(&mut self, state: &mut Self::State, event: Option<Event>) -> Option<Message> {
         use Event::*;
-        match event {
+        match event? {
             Parameter(cabinet_param) => {
                 return self.cabinet.set(cabinet_param).map(Message::from);
             }
@@ -56,15 +57,17 @@ where
         None
     }
 
-    fn view(&self, state: &Self::State) -> Element<'_, Event> {
+    fn view(&self, state: &Self::State) -> Element<'_, Option<Event>> {
         let mut cabinet_types = column![
             text("Cabinet"),
-            vertical_space(Length::Fixed(10f32)),
+            space().height(Length::Fixed(10f32)),
             row![
                 ui::amp_cabinet_label(self.cabinet.typ.param_name()),
-                ui::checkbox("nick", state.show_nick, Event::MustShowNicks),
+                ui::checkbox("nick", state.show_nick, |show| {
+                    Some(Event::MustShowNicks(show))
+                }),
             ],
-            vertical_space(Length::Fixed(5f32)),
+            space().height(Length::Fixed(5f32)),
         ]
         .width(Length::Fixed(350f32));
 
@@ -72,13 +75,13 @@ where
             cabinet_types = cabinet_types.push(ui::pick_list(
                 cabinet::Type::nicks(),
                 Some(self.cabinet.typ.nick()),
-                |nick| nick.param().into(),
+                |nick| Some(nick.param().into()),
             ));
         } else {
             cabinet_types = cabinet_types.push(ui::pick_list(
                 cabinet::Type::names(),
                 Some(self.cabinet.typ.name()),
-                |name| name.param().into(),
+                |name| Some(name.param().into()),
             ));
         }
 
@@ -93,11 +96,11 @@ where
     }
 }
 
-impl<'a, Message> From<Panel> for Element<'a, Message, iced::Renderer>
+impl<'a, Message> From<Panel> for Element<'a, Message>
 where
     Message: 'a + From<cabinet::Parameter>,
 {
     fn from(panel: Panel) -> Self {
-        iced_lazy::component(panel)
+        iced::widget::component(panel)
     }
 }

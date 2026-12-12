@@ -1,12 +1,12 @@
 use std::{borrow::Cow, fmt, marker::PhantomData};
 
 use iced::{
-    alignment::Horizontal,
+    alignment,
     widget::{
-        column, container, row, text, vertical_space, Button, Checkbox, Column, Container,
-        PickList, Radio, Text, TextInput, Toggler,
+        column, container, row, space, text, Button, Checkbox, Column, Container, PickList, Radio,
+        Text, TextInput, Toggler,
     },
-    Alignment, Element, Length,
+    Element, Length,
 };
 
 use crate::jstation::{data::Normal, prelude::*};
@@ -15,7 +15,7 @@ use crate::ui::style;
 pub const DEFAULT_DSP_WIDTH: Length = Length::Fixed(622f32);
 pub const DSP_PROGRAM_SPACING: Length = Length::Fixed(10f32);
 
-pub fn button<'a, Message>(title: &str) -> Button<'a, Message, iced::Renderer> {
+pub fn button<'a, Message>(title: &'a str) -> Button<'a, Message> {
     Button::new(text(title).size(15))
 }
 
@@ -23,73 +23,77 @@ pub fn checkbox<'a, Message, F>(
     title: impl Into<String>,
     is_checked: bool,
     f: F,
-) -> Checkbox<'a, Message, iced::Renderer>
+) -> Checkbox<'a, Message>
 where
     Message: 'a,
     F: 'a + Fn(bool) -> Message,
 {
-    Checkbox::new(title, is_checked, f)
+    Checkbox::new(is_checked)
+        .label(title.into())
+        .on_toggle(f)
         .size(16)
         .text_size(15)
         .spacing(6)
-        .style(style::Checkbox)
+        .style(style::checkbox_style)
 }
 
 pub fn settings_checkbox<'a, Message, F>(
     title: impl Into<String>,
     is_checked: bool,
     f: F,
-) -> Checkbox<'a, Message, iced::Renderer>
+) -> Checkbox<'a, Message>
 where
     Message: 'a,
     F: 'a + Fn(bool) -> Message,
 {
-    Checkbox::new(title, is_checked, f)
+    Checkbox::new(is_checked)
+        .label(title.into())
+        .on_toggle(f)
         .size(19)
         .text_size(18)
-        .style(style::Checkbox)
+        .style(style::checkbox_style)
 }
 
 pub fn dsp<'a, Message>(
-    title_area: Column<'a, Message, iced::Renderer>,
-    element: impl Into<Element<'a, Message, iced::Renderer>>,
+    title_area: Column<'a, Message>,
+    element: impl Into<Element<'a, Message>>,
 ) -> Container<'a, Message>
 where
     Message: 'a,
 {
     container(row![title_area.width(Length::Fixed(270f32)), element.into()].padding(8))
         .width(DEFAULT_DSP_WIDTH)
-        .style(style::DspContainer)
+        .style(style::dsp_container_style)
 }
 
 pub fn dsp_keep_width<'a, Message>(
-    element: impl Into<Element<'a, Message, iced::Renderer>>,
+    element: impl Into<Element<'a, Message>>,
 ) -> Container<'a, Message>
 where
     Message: 'a,
 {
-    container(row![element.into()].padding(8)).style(style::DspContainer)
+    container(row![element.into()].padding(8)).style(style::dsp_container_style)
 }
 
-pub fn label<'a>(text: impl Into<Cow<'a, str>>) -> Text<'a, iced::Renderer> {
-    Text::new(text).size(18)
+pub fn label<'a>(text: impl Into<Cow<'a, str>>) -> Text<'a> {
+    Text::new(text.into()).size(18)
 }
 
-pub fn amp_cabinet_label<'a>(text: impl Into<Cow<'a, str>>) -> Text<'a, iced::Renderer> {
+pub fn amp_cabinet_label<'a>(text: impl Into<Cow<'a, str>>) -> Text<'a> {
     label(text).width(Length::Fixed(85f32))
 }
 
-pub fn param_label<'a>(text: impl Into<Cow<'a, str>>) -> Text<'a, iced::Renderer> {
+pub fn param_label<'a>(text: impl Into<Cow<'a, str>>) -> Text<'a> {
     label(text).width(Length::Fixed(55f32))
 }
 
-pub fn value_label(text: impl ToString) -> Text<'static, iced::Renderer> {
+pub fn value_label(text: impl ToString) -> Text<'static> {
     Text::new(text.to_string()).size(14)
 }
 
 pub fn modal<'a, Message>(
-    title: &str,
-    element: impl Into<Element<'a, Message, iced::Renderer>>,
+    title: &'a str,
+    element: impl Into<Element<'a, Message>>,
     on_hide: Message,
 ) -> Container<'a, Message>
 where
@@ -100,52 +104,55 @@ where
     container(
         column![
             row![
-                container(text(title)).width(Length::Fill).center_x(),
-                Button::new(text("X").size(15).horizontal_alignment(Horizontal::Center))
+                container(text(title))
+                    .width(Length::Fill)
+                    .center_x(Length::Fill),
+                Button::new(text("X").size(15).align_x(alignment::Horizontal::Center))
                     .on_press(on_hide)
                     .width(Length::Fixed(CLOSE_BTN_WIDTH))
-                    .style(style::Button::ModalClose.into()),
+                    .style(style::Button::ModalClose.style_fn()),
             ]
-            .align_items(Alignment::Center),
-            vertical_space(Length::Fixed(30f32)),
-            container(element.into()).width(Length::Fill).center_x(),
+            .align_y(alignment::Vertical::Center),
+            space().height(Length::Fixed(30f32)),
+            container(element.into())
+                .width(Length::Fill)
+                .center_x(Length::Fill),
         ]
         .width(Length::Fixed(350f32)),
     )
     .width(Length::Fill)
-    .center_x()
+    .center_x(Length::Fill)
     .height(Length::Fill)
-    .center_y()
+    .center_y(Length::Fill)
 }
 
 pub fn pick_list<'a, T, Message>(
     options: impl Into<Cow<'a, [T]>>,
     selected: Option<T>,
     on_selected: impl 'a + Fn(T) -> Message,
-) -> PickList<'a, T, Message, iced::Renderer>
+) -> PickList<'a, T, Cow<'a, [T]>, T, Message>
 where
-    T: ToString + Eq,
-    [T]: ToOwned<Owned = Vec<T>>,
-    Message: 'a,
+    T: ToString + Eq + Clone + 'a,
+    Message: Clone + 'a,
 {
-    PickList::new(options, selected, on_selected).text_size(15)
+    PickList::new(options.into(), selected, on_selected).text_size(15)
 }
 
-pub fn radio<V, Message>(
+pub fn radio<'a, V, Message>(
     label: impl Into<String>,
     value: V,
     selected: Option<V>,
     f: impl Fn(V) -> Message,
-) -> Radio<Message, iced::Renderer>
+) -> Radio<'a, Message>
 where
-    Message: Clone,
-    V: Eq + Copy,
+    Message: Clone + 'a,
+    V: Eq + Copy + 'a,
 {
     Radio::new(label, value, selected, f)
         .size(16)
         .text_size(18)
         .spacing(5)
-        .style(style::Radio)
+        .style(style::radio_style)
 }
 
 pub fn switch<'a, Field, Message, OnChange, Output>(
@@ -161,16 +168,13 @@ where
 {
     column![
         label(name),
-        vertical_space(iced::Length::Fixed(10f32)),
+        space().height(iced::Length::Fixed(10f32)),
         toggler(field.is_true(), move |is_true| (on_change)(is_true).into())
     ]
-    .align_items(Alignment::Start)
+    .align_x(alignment::Horizontal::Left)
 }
 
-pub fn text_input<'a, Message>(
-    placeholder: &str,
-    value: &str,
-) -> TextInput<'a, Message, iced::Renderer>
+pub fn text_input<'a, Message>(placeholder: &str, value: &str) -> TextInput<'a, Message>
 where
     Message: 'a + Clone,
 {
@@ -180,27 +184,32 @@ where
 pub fn toggler<'a, Message>(
     is_active: bool,
     f: impl 'a + Fn(bool) -> Message,
-) -> Toggler<'a, Message, iced::Renderer> {
-    Toggler::new(None, is_active, f)
+) -> Toggler<'a, Message> {
+    Toggler::new(is_active)
+        .on_toggle(f)
         .width(Length::Shrink)
-        .style(style::Toggler)
+        .style(style::toggler_style)
 }
 
-pub fn hslider<'a, Field, Message, OnChange, Output, Renderer>(
+pub fn hslider<'a, Field, Message, OnChange, Output>(
     field: Field,
     on_change: OnChange,
-) -> iced_audio::HSlider<'a, Message, Renderer>
+) -> iced_audio::HSlider<'a, Option<Message>, iced::Theme>
 where
     Field: DiscreteParameter + fmt::Debug,
     Message: 'a,
     Output: Into<Message>,
     OnChange: 'a + Fn(Normal) -> Output,
-    Renderer: iced_audio::h_slider::StyleSheet,
 {
-    iced_audio::HSlider::new(to_ui_param(field), move |normal| {
-        (on_change)(to_jstation_normal(normal)).into()
-    })
-    .width(Length::Fill)
+    iced_audio::HSlider::new(to_ui_param(field))
+        .on_gesture(move |gesture| match gesture {
+            iced_audio::Gesture::Gesturing(normal) => {
+                Some((on_change)(to_jstation_normal(normal)).into())
+            }
+            // `GestureStart`/`GestureEnd` carry no value
+            _ => None,
+        })
+        .width(Length::Fill)
 }
 
 #[track_caller]
@@ -209,7 +218,7 @@ fn build_knob<'a, Field, Message, OnChange, OnRelease, Output>(
     name: Option<&'a str>,
     on_change: OnChange,
     on_release: Option<OnRelease>,
-) -> Column<'a, Message>
+) -> Column<'a, Option<Message>>
 where
     Field: DiscreteParameter + fmt::Display + fmt::Debug,
     Message: 'a,
@@ -217,23 +226,27 @@ where
     OnChange: 'a + Fn(Normal) -> Output,
     OnRelease: 'a + Fn() -> Option<Output>,
 {
-    let mut knob = iced_audio::Knob::new(to_ui_param(field), move |normal| {
-        (on_change)(to_jstation_normal(normal)).into()
-    })
-    .size(Length::Fixed(35f32));
-
-    if let Some(on_release) = on_release {
-        knob = knob.on_release(move || on_release().map(Into::into));
-    }
+    let knob = iced_audio::Knob::new(to_ui_param(field))
+        .on_gesture(move |gesture| match gesture {
+            iced_audio::Gesture::Gesturing(normal) => {
+                Some((on_change)(to_jstation_normal(normal)).into())
+            }
+            iced_audio::Gesture::GestureEnd => on_release
+                .as_ref()
+                .and_then(|on_release| on_release())
+                .map(Into::into),
+            iced_audio::Gesture::GestureStart => None,
+        })
+        .size(Length::Fixed(35f32));
 
     column![
         param_label(name.unwrap_or_else(|| field.param_name()))
-            .horizontal_alignment(iced::alignment::Horizontal::Center),
+            .align_x(alignment::Horizontal::Center),
         knob,
         value_label(field),
     ]
     .spacing(5)
-    .align_items(Alignment::Center)
+    .align_x(alignment::Horizontal::Center)
 }
 
 pub fn knob<'a, Field, Message, OnChange, Output>(
@@ -259,7 +272,7 @@ where
     Field: DiscreteParameter + fmt::Display,
     Message: 'a,
     Output: Into<Message>,
-    OnChange: 'a + Fn(Normal) -> Output,
+    OnChange: Fn(Normal) -> Output,
 {
     field: Field,
     on_change: OnChange,
@@ -272,7 +285,7 @@ where
     Field: DiscreteParameter + fmt::Display + fmt::Debug,
     Message: 'a,
     Output: 'a + Into<Message>,
-    OnChange: Fn(Normal) -> Output,
+    OnChange: 'a + Fn(Normal) -> Output,
 {
     pub fn name(mut self, name: &'a str) -> Self {
         self.name = Some(name);
@@ -296,7 +309,7 @@ where
     }
 
     #[track_caller]
-    pub fn build(self) -> Column<'a, Message> {
+    pub fn build(self) -> Column<'a, Option<Message>> {
         let on_release_none = Option::<fn() -> Option<Output>>::None;
         build_knob(self.field, self.name, self.on_change, on_release_none)
     }
@@ -327,15 +340,14 @@ where
     OnRelease: 'a + Fn() -> Option<Output>,
 {
     #[track_caller]
-    pub fn build(self) -> Column<'a, Message> {
+    pub fn build(self) -> Column<'a, Option<Message>> {
         build_knob(self.field, self.name, self.on_change, Some(self.on_release))
     }
 }
 
 #[inline]
 fn to_ui_normal(normal: crate::jstation::data::Normal) -> iced_audio::Normal {
-    // Safety: jstation's `Normal` is a newtype on an `f32` in (0.0..=1.0)
-    // which is the inner type and invariant for `iced_audio::Normal`.
+    // Both `Normal` types are `#[repr(transparent)]` newtypes over an `f32` in (0.0..=1.0).
     unsafe { std::mem::transmute(normal) }
 }
 
@@ -349,15 +361,11 @@ where
         panic!("Attempt to get a value from an inactive parameter {param:?}");
     };
 
-    let value = to_ui_normal(normal);
-    let default = to_ui_normal(default);
-
-    iced_audio::NormalParam { value, default }
+    iced_audio::NormalParam::new(to_ui_normal(normal), to_ui_normal(default))
 }
 
 fn to_jstation_normal(normal: iced_audio::Normal) -> crate::jstation::data::Normal {
-    // Safety: jstation's `Normal` is a newtype on an `f32` in (0.0..=1.0)
-    // which is the inner type and invariant for `iced_audio::Normal`.
+    // Both `Normal` types are `#[repr(transparent)]` newtypes over an `f32` in (0.0..=1.0).
     unsafe { std::mem::transmute(normal) }
 }
 
@@ -396,12 +404,12 @@ mod tests {
         assert!((to_jstation_normal(UI_CENTER).as_ratio() - UI_CENTER.as_f32()).abs() < 0.005);
         assert!((to_jstation_normal(UI_MAX).as_ratio() - UI_MAX.as_f32()).abs() < 0.005);
 
-        let clipped_less_than_min = Normal::from_clipped(0.0 - f32::EPSILON);
+        let clipped_less_than_min = Normal::new(0.0 - f32::EPSILON);
         assert!(
             (to_jstation_normal(clipped_less_than_min).as_ratio() - UI_MIN.as_f32()).abs() < 0.005
         );
 
-        let clipped_more_than_max = Normal::from_clipped(1.0 + f32::EPSILON);
+        let clipped_more_than_max = Normal::new(1.0 + f32::EPSILON);
         assert!(
             (to_jstation_normal(clipped_more_than_max).as_ratio() - UI_MAX.as_f32()).abs() < 0.005
         );

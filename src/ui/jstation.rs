@@ -116,10 +116,32 @@ impl JStation {
 impl JStation {
     pub fn subscription(&self) -> iced::Subscription<Result<Message, Error>> {
         use futures::future::FutureExt;
+        use futures::stream::{self, Stream};
+        use std::hash::{Hash, Hasher};
+        use std::pin::Pin;
+        use std::sync::{Arc, Mutex};
 
         struct SubscriptionToken {
             listener: Option<Listener>,
             listener_rx: mpsc::Receiver<Listener>,
+        }
+
+        /// Carries the listener channel into the subscription stream.
+        ///
+        /// `Hash` is constant on purpose: combined with the builder fn it keeps
+        /// the subscription identity stable across `subscription()` calls, so the
+        /// runtime does not restart the stream.
+        struct RxData(Arc<Mutex<Option<mpsc::Receiver<Listener>>>>);
+
+        impl Hash for RxData {
+            fn hash<H: Hasher>(&self, state: &mut H) {
+                "jstation_iface".hash(state);
+            }
+        }
+
+        enum SubState {
+            Init(RxData),
+            Token(Option<SubscriptionToken>),
         }
 
         async fn iface_subscription(
@@ -173,24 +195,47 @@ impl JStation {
             (msg_res, token)
         }
 
-        if let Some(listener_rx) = self.listener_rx.take() {
-            log::debug!("Spawning device subscription");
+        async fn step(state: SubState) -> Option<(Result<Message, Error>, SubState)> {
+            match state {
+                SubState::Init(rx_data) => {
+                    let listener_rx = rx_data
+                        .0
+                        .lock()
+                        .unwrap()
+                        .take()
+                        .expect("listener channel available on first run");
 
-            return iced::subscription::unfold(
-                std::any::TypeId::of::<SubscriptionToken>(),
-                Some(SubscriptionToken {
-                    listener: None,
-                    listener_rx,
-                }),
-                iface_subscription,
-            );
+                    log::debug!("Spawning device subscription");
+
+                    let (msg_res, token) = iface_subscription(Some(SubscriptionToken {
+                        listener: None,
+                        listener_rx,
+                    }))
+                    .await;
+
+                    Some((msg_res, SubState::Token(token)))
+                }
+                SubState::Token(token) => {
+                    let (msg_res, token) = iface_subscription(token).await;
+
+                    Some((msg_res, SubState::Token(token)))
+                }
+            }
         }
 
-        // Keep subscription running
-        iced::subscription::unfold(
-            std::any::TypeId::of::<SubscriptionToken>(),
-            None,
-            iface_subscription,
-        )
+        fn iface_stream(
+            rx_data: &RxData,
+        ) -> Pin<Box<dyn Stream<Item = Result<Message, Error>> + Send>> {
+            Box::pin(stream::unfold(
+                SubState::Init(RxData(rx_data.0.clone())),
+                step,
+            ))
+        }
+
+        // `listener_rx` is only available on the first call; later calls still
+        // produce the same subscription identity, so the stream keeps running.
+        let rx_data = RxData(Arc::new(Mutex::new(self.listener_rx.take())));
+
+        iced::Subscription::run_with(rx_data, iface_stream)
     }
 }

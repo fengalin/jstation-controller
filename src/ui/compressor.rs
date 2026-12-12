@@ -1,5 +1,5 @@
+use iced::widget::Component;
 use iced::{widget::row, Element};
-use iced_lazy::{self, Component};
 
 use crate::jstation::{
     data::dsp::{compressor, Compressor},
@@ -17,27 +17,28 @@ impl Panel {
     }
 }
 
-impl<Message> Component<Message, iced::Renderer> for Panel
+impl<Message> Component<Message> for Panel
 where
     Message: From<compressor::Parameter>,
 {
     type State = ();
-    type Event = compressor::Parameter;
+    // `None` is emitted by knob/slider widgets for gestures that carry no value.
+    type Event = Option<compressor::Parameter>;
 
     fn update(
         &mut self,
         _state: &mut Self::State,
-        event: compressor::Parameter,
+        event: Option<compressor::Parameter>,
     ) -> Option<Message> {
-        self.compressor.set(event).map(Message::from)
+        self.compressor.set(event?).map(Message::from)
     }
 
-    fn view(&self, _state: &Self::State) -> Element<'_, compressor::Parameter> {
+    fn view(&self, _state: &Self::State) -> Element<'_, Option<compressor::Parameter>> {
         use compressor::Parameter::*;
 
         let content: Element<_> = ui::dsp(
             ui::switch("Compressor", self.compressor.switch, |is_on| {
-                compressor::Switch::from(is_on)
+                Some(compressor::Switch::from(is_on).into())
             }),
             row![
                 ui::knob(self.compressor.threshold, |normal| Threshold(
@@ -72,11 +73,11 @@ where
     }
 }
 
-impl<'a, Message> From<Panel> for Element<'a, Message, iced::Renderer>
+impl<'a, Message> From<Panel> for Element<'a, Message>
 where
     Message: 'a + From<compressor::Parameter>,
 {
     fn from(panel: Panel) -> Self {
-        iced_lazy::component(panel)
+        iced::widget::component(panel)
     }
 }
