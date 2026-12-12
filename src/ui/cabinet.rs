@@ -56,7 +56,7 @@ where
         None
     }
 
-    fn view(&self, state: &Self::State) -> Element<Event> {
+    fn view(&self, state: &Self::State) -> Element<'_, Event> {
         let mut cabinet_types = column![
             text("Cabinet"),
             vertical_space(Length::Fixed(10f32)),

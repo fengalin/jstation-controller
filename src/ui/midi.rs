@@ -120,7 +120,7 @@ impl<'a, Message> Component<Message, iced::Renderer> for Panel<'a, Message> {
         None
     }
 
-    fn view(&self, _state: &Self::State) -> Element<Event, iced::Renderer> {
+    fn view(&self, _state: &Self::State) -> Element<'_, Event, iced::Renderer> {
         use Direction::*;
 
         let ports = self.ports.borrow();

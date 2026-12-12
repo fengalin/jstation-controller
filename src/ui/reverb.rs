@@ -31,7 +31,7 @@ where
         self.reverb.set(event).map(Message::from)
     }
 
-    fn view(&self, _state: &Self::State) -> Element<reverb::Parameter> {
+    fn view(&self, _state: &Self::State) -> Element<'_, reverb::Parameter> {
         use reverb::Parameter::*;
 
         let title_area = column![

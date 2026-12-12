@@ -61,7 +61,7 @@ impl<'a> Param<'a> {
         }
     }
 
-    fn base(&self) -> &ParamBase {
+    fn base(&self) -> &ParamBase<'_> {
         match self {
             Param::ConstRange(param) => &param.base,
             Param::Boolean(param) => &param.base,

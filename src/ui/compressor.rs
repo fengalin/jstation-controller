@@ -32,7 +32,7 @@ where
         self.compressor.set(event).map(Message::from)
     }
 
-    fn view(&self, _state: &Self::State) -> Element<compressor::Parameter> {
+    fn view(&self, _state: &Self::State) -> Element<'_, compressor::Parameter> {
         use compressor::Parameter::*;
 
         let content: Element<_> = ui::dsp(

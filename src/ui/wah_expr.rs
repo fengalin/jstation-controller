@@ -46,7 +46,7 @@ where
         .map(Message::from)
     }
 
-    fn view(&self, _state: &Self::State) -> Element<dsp::Parameter> {
+    fn view(&self, _state: &Self::State) -> Element<'_, dsp::Parameter> {
         use dsp::Parameter::*;
 
         let mut selection = row![column![

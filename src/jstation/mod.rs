@@ -135,10 +135,8 @@ impl JStationImpl for JStation {
                     WhoAmIResp(resp) => {
                         self.programs.clear();
 
-                        self.iface.have_who_am_i_resp(resp).map_err(|err| {
+                        self.iface.have_who_am_i_resp(resp).inspect_err(|_| {
                             self.clear();
-
-                            err
                         })?;
                     }
                     UtilitySettingsResp(resp) => {
@@ -227,10 +225,7 @@ impl JStationImpl for JStation {
     fn store_to(&mut self, nb: ProgramNb) -> Result<(), Error> {
         let prog_id = ProgramId::new_user(nb);
 
-        if self
-            .cur_prog_id
-            .map_or(true, |cur_prog_id| cur_prog_id != prog_id)
-        {
+        if self.cur_prog_id != Some(prog_id) {
             self.iface
                 .change_program(prog_id)
                 .expect("Changing to known user program");

@@ -364,7 +364,7 @@ impl Listener {
         }
 
         let (_, proc) = parse_raw_midi_msg(&midi_msg).map_err(|err| {
-            log::error!("{}", err.to_string());
+            log::error!("{err}");
 
             Error::Parse
         })?;
@@ -384,7 +384,7 @@ impl Listener {
         };
 
         let (_, proc) = parse_raw_midi_msg(&midi_msg).map_err(|err| {
-            log::error!("{}", err.to_string());
+            log::error!("{err}");
 
             Error::Parse
         })?;

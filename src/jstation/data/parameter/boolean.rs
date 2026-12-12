@@ -13,8 +13,10 @@ pub trait BoolParameter:
     const TRUE: Self;
     const FALSE: Self;
 
+    #[allow(unused)]
     fn param_name(self) -> &'static str;
 
+    #[allow(unused)]
     fn from_raw(raw: RawValue) -> Self {
         (raw.as_u8() == 0).into()
     }
@@ -28,6 +30,7 @@ pub trait BoolParameter:
     }
 
     /// Resets the parameter to its default value.
+    #[allow(unused)]
     fn reset(&mut self) -> Option<Self> {
         self.set(Self::default())
     }

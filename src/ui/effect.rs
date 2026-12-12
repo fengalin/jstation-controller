@@ -31,7 +31,7 @@ where
         self.effect.set(param).map(Message::from)
     }
 
-    fn view(&self, _state: &Self::State) -> Element<effect::Parameter> {
+    fn view(&self, _state: &Self::State) -> Element<'_, effect::Parameter> {
         let title_area = column![
             text("Effect"),
             vertical_space(Length::Fixed(10f32)),

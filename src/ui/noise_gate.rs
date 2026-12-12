@@ -35,7 +35,7 @@ where
         self.noise_gate.set(event).map(Message::from)
     }
 
-    fn view(&self, _state: &Self::State) -> Element<noise_gate::Parameter> {
+    fn view(&self, _state: &Self::State) -> Element<'_, noise_gate::Parameter> {
         use noise_gate::Parameter::*;
         let content: Element<_> = row![
             ui::switch("Noise Gate", self.noise_gate.switch, |is_on| {
