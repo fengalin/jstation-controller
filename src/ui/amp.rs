@@ -55,7 +55,7 @@ where
         }
     }
 
-    fn view(&self, state: &Self::State) -> Element<Event> {
+    fn view(&self, state: &Self::State) -> Element<'_, Event> {
         let mut modeling = column![
             row![
                 ui::amp_cabinet_label(self.amp.modeling.param_name()),

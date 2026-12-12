@@ -23,7 +23,7 @@ impl fmt::Display for Threshold {
 
         // Don't display `-` if value is 0.
         let db_value = if raw_value > 0 {
-            -1.0 * (raw_value as f32)
+            -(raw_value as f32)
         } else {
             0.0
         };

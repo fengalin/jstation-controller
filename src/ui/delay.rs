@@ -31,7 +31,7 @@ where
         self.delay.set(event).map(Message::from)
     }
 
-    fn view(&self, _state: &Self::State) -> Element<delay::Parameter> {
+    fn view(&self, _state: &Self::State) -> Element<'_, delay::Parameter> {
         use delay::Parameter::*;
 
         let title_area = column![

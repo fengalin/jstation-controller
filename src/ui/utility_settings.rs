@@ -86,7 +86,7 @@ impl<'a, Message> Component<Message, iced::Renderer> for Panel<'a, Message> {
         Some((self.on_change)(Event::UtilitySettings(self.settings)))
     }
 
-    fn view(&self, _state: &Self::State) -> Element<PrivEvent> {
+    fn view(&self, _state: &Self::State) -> Element<'_, PrivEvent> {
         use PrivEvent::*;
 
         let content: Element<_> = column![

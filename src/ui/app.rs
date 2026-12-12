@@ -43,10 +43,8 @@ impl App {
                 use jstation::Procedure::*;
                 match sysex.proc {
                     WhoAmIResp(_) => {
-                        self.jstation.handle_device(SysEx(sysex)).map_err(|err| {
+                        self.jstation.handle_device(SysEx(sysex)).inspect_err(|_| {
                             self.ports.borrow_mut().set_disconnected();
-
-                            err
                         })?;
 
                         self.set_status("Found J-Station");
@@ -252,7 +250,7 @@ impl Application for App {
         self.jstation.subscription().map(Message::JStation)
     }
 
-    fn view(&self) -> Element<Message> {
+    fn view(&self) -> Element<'_, Message> {
         use Message::*;
 
         let content: Element<_> = match self.panel {
@@ -293,11 +291,7 @@ impl Application for App {
                         .map(|prog_nb| {
                             let prog_id = ProgramId::new(self.jstation.programs_bank(), prog_nb);
 
-                            let style = if self
-                                .jstation
-                                .cur_prog_id()
-                                .map_or(false, |cur_prog_id| cur_prog_id == prog_id)
-                            {
+                            let style = if self.jstation.cur_prog_id() == Some(prog_id) {
                                 ui::style::Button::ListItemSelected
                             } else {
                                 ui::style::Button::ListItem
@@ -389,7 +383,7 @@ impl Application for App {
                             let style = if self
                                 .jstation
                                 .cur_prog_id()
-                                .map_or(false, |cur_prog_id| cur_prog_id.nb() == prog_id.nb())
+                                .is_some_and(|cur_prog_id| cur_prog_id.nb() == prog_id.nb())
                             {
                                 ui::style::Button::ListItemSelected
                             } else {
