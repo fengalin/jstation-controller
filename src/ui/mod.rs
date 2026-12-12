@@ -1,3 +1,7 @@
+// `iced::widget::Component`/`component` are deprecated since iced 0.13 but still
+// available (feature `lazy`) in 0.14.
+#![allow(deprecated)]
+
 pub mod style;
 
 pub mod widget;
@@ -17,7 +21,7 @@ pub mod utility_settings;
 pub mod wah_expr;
 
 pub mod app;
-pub use app::{App, APP_NAME};
+pub use app::APP_NAME;
 
 pub mod jstation;
 use jstation::JStation;

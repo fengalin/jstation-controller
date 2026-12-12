@@ -1,8 +1,8 @@
+use iced::widget::Component;
 use iced::{
-    widget::{column, row, text, vertical_space},
+    widget::{column, row, space, text},
     Element, Length,
 };
-use iced_lazy::{self, Component};
 
 use crate::jstation::{
     data::dsp::{delay, Delay},
@@ -20,29 +20,34 @@ impl Panel {
     }
 }
 
-impl<Message> Component<Message, iced::Renderer> for Panel
+impl<Message> Component<Message> for Panel
 where
     Message: From<delay::Parameter>,
 {
     type State = ();
-    type Event = delay::Parameter;
+    // `None` is emitted by knob/slider widgets for gestures that carry no value.
+    type Event = Option<delay::Parameter>;
 
-    fn update(&mut self, _state: &mut Self::State, event: delay::Parameter) -> Option<Message> {
-        self.delay.set(event).map(Message::from)
+    fn update(
+        &mut self,
+        _state: &mut Self::State,
+        event: Option<delay::Parameter>,
+    ) -> Option<Message> {
+        self.delay.set(event?).map(Message::from)
     }
 
-    fn view(&self, _state: &Self::State) -> Element<'_, delay::Parameter> {
+    fn view(&self, _state: &Self::State) -> Element<'_, Option<delay::Parameter>> {
         use delay::Parameter::*;
 
         let title_area = column![
             text("Delay"),
-            vertical_space(Length::Fixed(10f32)),
+            space().height(Length::Fixed(10f32)),
             row![
                 ui::toggler(self.delay.switch.into(), |is_on| {
-                    delay::Parameter::Switch(is_on.into())
+                    Some(delay::Parameter::Switch(is_on.into()))
                 }),
                 ui::pick_list(delay::Type::names(), Some(self.delay.typ.name()), |name| {
-                    name.param().into()
+                    Some(name.param().into())
                 }),
             ]
             .spacing(15),
@@ -84,11 +89,11 @@ where
     }
 }
 
-impl<'a, Message> From<Panel> for Element<'a, Message, iced::Renderer>
+impl<'a, Message> From<Panel> for Element<'a, Message>
 where
     Message: 'a + From<delay::Parameter>,
 {
     fn from(panel: Panel) -> Self {
-        iced_lazy::component(panel)
+        iced::widget::component(panel)
     }
 }

@@ -1,29 +1,19 @@
+//! Custom styles for iced 0.13+ closure-based widget styling.
+//!
+//! Since iced 0.13, widgets are styled with `.style(impl Fn(&Theme, Status) -> Style)`
+//! and the built-in appearances are plain functions (e.g. `button::primary`).
+
 use iced::{
     widget::{button, checkbox, container, radio, toggler},
-    Color,
+    Background, Border, Color, Theme,
 };
 
-pub struct Background;
-
-impl container::StyleSheet for Background {
-    type Style = iced::Theme;
-
-    fn appearance(&self, style: &Self::Style) -> container::Appearance {
-        let appearance = style.appearance(&iced::theme::Container::default());
-        match style {
-            iced::Theme::Light => container::Appearance {
-                background: Some(iced::Background::Color(Color::from_rgb(0.98, 0.99, 0.99))),
-                ..appearance
-            },
-            _ => appearance,
-        }
+pub fn background_style(theme: &Theme) -> container::Style {
+    let mut style = container::transparent(theme);
+    if matches!(theme, Theme::Light) {
+        style.background = Some(Background::Color(Color::from_rgb(0.98, 0.99, 0.99)));
     }
-}
-
-impl From<Background> for iced::theme::Container {
-    fn from(style: Background) -> Self {
-        iced::theme::Container::Custom(Box::new(style))
-    }
+    style
 }
 
 #[derive(Clone, Copy)]
@@ -35,274 +25,178 @@ pub enum Button {
     ListItemSelected,
 }
 
-impl button::StyleSheet for Button {
-    type Style = iced::Theme;
+impl Button {
+    /// Returns a styling closure usable with the widget `.style()` method.
+    pub fn style_fn(self) -> impl Fn(&Theme, button::Status) -> button::Style {
+        move |theme, status| self.style(theme, status)
+    }
 
-    fn active(&self, style: &Self::Style) -> button::Appearance {
-        let appearance = style.active(&iced::theme::Button::Primary);
+    fn style(self, theme: &Theme, status: button::Status) -> button::Style {
+        use button::Status;
 
-        use Button::*;
+        let base = button::primary(theme, status);
+        let hovered = matches!(status, Status::Hovered);
+
         match self {
-            Default => button::Appearance {
-                background: match style {
-                    iced::Theme::Dark => {
-                        Some(iced::Background::Color(Color::from_rgb(0.2, 0.2, 0.2)))
-                    }
-                    iced::Theme::Light => {
-                        Some(iced::Background::Color(Color::from_rgb(0.7, 0.7, 0.7)))
-                    }
-                    _ => appearance.background,
-                },
+            Button::Default => button::Style {
+                background: Some(Background::Color(match theme {
+                    Theme::Dark if hovered => Color::from_rgb(0.3, 0.3, 0.3),
+                    Theme::Dark => Color::from_rgb(0.2, 0.2, 0.2),
+                    Theme::Light if hovered => Color::from_rgb(0.5, 0.5, 0.5),
+                    Theme::Light => Color::from_rgb(0.7, 0.7, 0.7),
+                    _ => return base,
+                })),
                 text_color: Color::WHITE,
-                ..appearance
+                ..base
             },
-            ListItem => button::Appearance {
-                background: match style {
-                    iced::Theme::Dark => {
-                        Some(iced::Background::Color(Color::from_rgb(0.1, 0.1, 0.1)))
-                    }
-                    iced::Theme::Light => {
-                        Some(iced::Background::Color(Color::from_rgb(0.97, 0.98, 0.98)))
-                    }
-                    _ => appearance.background,
+            Button::ListItem => button::Style {
+                background: Some(Background::Color(match theme {
+                    Theme::Dark if hovered => Color::from_rgb(0.2, 0.2, 0.2),
+                    Theme::Dark => Color::from_rgb(0.1, 0.1, 0.1),
+                    Theme::Light if hovered => Color::from_rgb(0.7, 0.7, 0.7),
+                    Theme::Light => Color::from_rgb(0.97, 0.98, 0.98),
+                    _ => return base,
+                })),
+                text_color: match theme {
+                    Theme::Dark if hovered => Color::from_rgb(0.6, 0.6, 0.65),
+                    Theme::Dark => Color::from_rgb(0.7, 0.7, 0.75),
+                    Theme::Light if hovered => Color::from_rgb(0.35, 0.3, 0.3),
+                    Theme::Light => Color::from_rgb(0.45, 0.4, 0.4),
+                    _ => return base,
                 },
-                text_color: match style {
-                    iced::Theme::Dark => Color::from_rgb(0.7, 0.7, 0.75),
-                    iced::Theme::Light => Color::from_rgb(0.45, 0.4, 0.4),
-                    _ => appearance.text_color,
-                },
-                ..appearance
+                ..base
             },
-            ListItemSelected | Active => button::Appearance {
-                background: Some(iced::Background::Color(Color::from_rgb(0.55, 0.0, 0.0))),
-                text_color: Color::from_rgb(0.9, 0.9, 0.95),
-                ..appearance
+            Button::ListItemSelected | Button::Active => button::Style {
+                background: Some(Background::Color(if hovered {
+                    Color::from_rgb(0.75, 0.0, 0.0)
+                } else {
+                    Color::from_rgb(0.55, 0.0, 0.0)
+                })),
+                text_color: if hovered {
+                    Color::WHITE
+                } else {
+                    Color::from_rgb(0.9, 0.9, 0.95)
+                },
+                ..base
             },
-            ModalClose => button::Appearance {
-                background: None,
-                text_color: match style {
-                    iced::Theme::Dark => Color::from_rgb(0.7, 0.7, 0.75),
-                    iced::Theme::Light => Color::from_rgb(0.25, 0.2, 0.2),
-                    _ => appearance.text_color,
+            Button::ModalClose => button::Style {
+                background: if hovered {
+                    Some(Background::Color(match theme {
+                        Theme::Dark => Color::from_rgb(0.2, 0.2, 0.2),
+                        Theme::Light => Color::from_rgb(0.8, 0.8, 0.8),
+                        _ => return base,
+                    }))
+                } else {
+                    None
                 },
-                ..appearance
-            },
-        }
-    }
-
-    fn hovered(&self, style: &Self::Style) -> button::Appearance {
-        let appearance = style.hovered(&iced::theme::Button::Primary);
-
-        use Button::*;
-        match self {
-            Default => button::Appearance {
-                background: match style {
-                    iced::Theme::Dark => {
-                        Some(iced::Background::Color(Color::from_rgb(0.3, 0.3, 0.3)))
-                    }
-                    iced::Theme::Light => {
-                        Some(iced::Background::Color(Color::from_rgb(0.5, 0.5, 0.5)))
-                    }
-                    _ => appearance.background,
+                text_color: match theme {
+                    Theme::Dark => Color::from_rgb(0.7, 0.7, 0.75),
+                    Theme::Light => Color::from_rgb(0.25, 0.2, 0.2),
+                    _ => return base,
                 },
-                text_color: Color::WHITE,
-                ..appearance
-            },
-            ListItem => button::Appearance {
-                background: match style {
-                    iced::Theme::Dark => {
-                        Some(iced::Background::Color(Color::from_rgb(0.2, 0.2, 0.2)))
-                    }
-                    iced::Theme::Light => {
-                        Some(iced::Background::Color(Color::from_rgb(0.7, 0.7, 0.7)))
-                    }
-                    _ => appearance.background,
+                border: if hovered {
+                    base.border.rounded(20.0)
+                } else {
+                    base.border
                 },
-                text_color: match style {
-                    iced::Theme::Dark => Color::from_rgb(0.6, 0.6, 0.65),
-                    iced::Theme::Light => Color::from_rgb(0.35, 0.3, 0.3),
-                    _ => appearance.text_color,
-                },
-                ..appearance
-            },
-            ListItemSelected | Active => button::Appearance {
-                background: Some(iced::Background::Color(Color::from_rgb(0.75, 0.0, 0.0))),
-                text_color: Color::WHITE,
-                ..appearance
-            },
-            ModalClose => button::Appearance {
-                background: match style {
-                    iced::Theme::Dark => {
-                        Some(iced::Background::Color(Color::from_rgb(0.2, 0.2, 0.2)))
-                    }
-                    iced::Theme::Light => {
-                        Some(iced::Background::Color(Color::from_rgb(0.8, 0.8, 0.8)))
-                    }
-                    _ => appearance.background,
-                },
-                text_color: match style {
-                    iced::Theme::Dark => Color::from_rgb(0.7, 0.7, 0.75),
-                    iced::Theme::Light => Color::from_rgb(0.25, 0.2, 0.2),
-                    _ => appearance.text_color,
-                },
-                border_radius: 20.0,
-                ..appearance
+                ..base
             },
         }
     }
 }
 
-impl From<Button> for iced::theme::Button {
-    fn from(style: Button) -> Self {
-        iced::theme::Button::Custom(Box::new(style))
-    }
-}
+pub fn checkbox_style(theme: &Theme, status: checkbox::Status) -> checkbox::Style {
+    use checkbox::Status;
 
-pub struct Checkbox;
-
-impl Checkbox {
     const BORDER_COLOR: Color = Color::from_rgb(0.5, 0.5, 0.55);
+
+    let base = checkbox::primary(theme, status);
+
+    let mut style = checkbox::Style {
+        background: Background::Color(Color::TRANSPARENT),
+        border: Border {
+            color: BORDER_COLOR,
+            ..base.border
+        },
+        icon_color: match theme {
+            Theme::Light => Color::from_rgb(0.5, 0.5, 0.55),
+            _ => base.icon_color,
+        },
+        ..base
+    };
+
+    if let Status::Hovered { .. } = status {
+        style.background = Background::Color(match theme {
+            Theme::Dark => Color::from_rgb8(101, 101, 102),
+            Theme::Light => Color::from_rgb8(202, 201, 201),
+            _ => return base,
+        });
+    }
+
+    style
 }
 
-impl checkbox::StyleSheet for Checkbox {
-    type Style = iced::Theme;
+pub fn dsp_container_style(theme: &Theme) -> container::Style {
+    let base = container::transparent(theme);
 
-    fn active(&self, style: &Self::Style, is_checked: bool) -> checkbox::Appearance {
-        let appearance = style.active(&iced::theme::Checkbox::Primary, is_checked);
-        checkbox::Appearance {
-            background: iced::Background::Color(Color::TRANSPARENT),
-            border_color: Self::BORDER_COLOR,
-            icon_color: match style {
-                iced::Theme::Light => Color::from_rgb(0.5, 0.5, 0.55),
-                _ => appearance.icon_color,
-            },
-            ..appearance
+    let color = match theme {
+        Theme::Dark => Color::from_rgb(0.28, 0.28, 0.3),
+        Theme::Light => Color::from_rgb(0.925, 0.92, 0.92),
+        _ => return base,
+    };
+
+    container::Style {
+        background: Some(Background::Color(color)),
+        border: Border {
+            color,
+            ..base.border
         }
-    }
-
-    fn hovered(&self, style: &Self::Style, is_checked: bool) -> checkbox::Appearance {
-        let appearance = style.hovered(&iced::theme::Checkbox::Primary, is_checked);
-        checkbox::Appearance {
-            background: match style {
-                iced::Theme::Dark => iced::Background::Color(Color::from_rgb8(101, 101, 102)),
-                iced::Theme::Light => iced::Background::Color(Color::from_rgb8(202, 201, 201)),
-                _ => appearance.background,
-            },
-            border_color: Self::BORDER_COLOR,
-            ..appearance
-        }
+        .rounded(4.0),
+        ..base
     }
 }
 
-impl From<Checkbox> for iced::theme::Checkbox {
-    fn from(style: Checkbox) -> Self {
-        iced::theme::Checkbox::Custom(Box::new(style))
-    }
-}
+pub fn radio_style(theme: &Theme, status: radio::Status) -> radio::Style {
+    use radio::Status;
 
-pub struct DspContainer;
-
-impl container::StyleSheet for DspContainer {
-    type Style = iced::Theme;
-
-    fn appearance(&self, style: &Self::Style) -> container::Appearance {
-        let appearance = style.appearance(&iced::theme::Container::default());
-        container::Appearance {
-            background: match style {
-                iced::Theme::Dark => {
-                    Some(iced::Background::Color(Color::from_rgb(0.28, 0.28, 0.3)))
-                }
-                iced::Theme::Light => {
-                    Some(iced::Background::Color(Color::from_rgb(0.925, 0.92, 0.92)))
-                }
-                _ => appearance.background,
-            },
-            border_radius: 4.0,
-            border_color: match style {
-                iced::Theme::Dark => Color::from_rgb(0.28, 0.28, 0.3),
-                iced::Theme::Light => Color::from_rgb(0.925, 0.92, 0.92),
-                _ => appearance.border_color,
-            },
-            ..appearance
-        }
-    }
-}
-
-impl From<DspContainer> for iced::theme::Container {
-    fn from(style: DspContainer) -> Self {
-        iced::theme::Container::Custom(Box::new(style))
-    }
-}
-
-pub struct Radio;
-
-impl Radio {
     const BORDER_COLOR: Color = Color::from_rgb(0.5, 0.5, 0.55);
-}
 
-impl radio::StyleSheet for Radio {
-    type Style = iced::Theme;
+    let base = radio::default(theme, status);
 
-    fn active(&self, style: &Self::Style, is_selected: bool) -> radio::Appearance {
-        let appearance = style.active(&iced::theme::Radio::Default, is_selected);
-        radio::Appearance {
-            background: iced::Background::Color(Color::TRANSPARENT),
-            dot_color: Self::BORDER_COLOR,
-            border_color: Self::BORDER_COLOR,
-            ..appearance
-        }
+    let mut style = radio::Style {
+        background: Background::Color(Color::TRANSPARENT),
+        dot_color: BORDER_COLOR,
+        border_color: BORDER_COLOR,
+        ..base
+    };
+
+    if let Status::Hovered { .. } = status {
+        style.background = Background::Color(match theme {
+            Theme::Dark => Color::from_rgb8(101, 101, 102),
+            Theme::Light => Color::from_rgb8(202, 201, 201),
+            _ => return base,
+        });
     }
 
-    fn hovered(&self, style: &Self::Style, is_selected: bool) -> radio::Appearance {
-        let appearance = style.hovered(&iced::theme::Radio::Default, is_selected);
-        radio::Appearance {
-            background: match style {
-                iced::Theme::Dark => iced::Background::Color(Color::from_rgb8(101, 101, 102)),
-                iced::Theme::Light => iced::Background::Color(Color::from_rgb8(202, 201, 201)),
-                _ => appearance.background,
-            },
-            border_color: Self::BORDER_COLOR,
-            ..appearance
-        }
-    }
+    style
 }
 
-impl From<Radio> for iced::theme::Radio {
-    fn from(style: Radio) -> Self {
-        iced::theme::Radio::Custom(Box::new(style))
-    }
-}
+pub fn toggler_style(theme: &Theme, status: toggler::Status) -> toggler::Style {
+    use toggler::Status;
 
-pub struct Toggler;
-
-impl Toggler {
     const ACTIVE_BACKGROUND: Color = Color::from_rgb(0.55, 0.0, 0.0);
-}
 
-impl toggler::StyleSheet for Toggler {
-    type Style = iced::Theme;
+    let mut style = toggler::default(theme, status);
 
-    fn active(&self, style: &Self::Style, is_selected: bool) -> toggler::Appearance {
-        let mut appearance = style.active(&iced::theme::Toggler::Default, is_selected);
-        if is_selected {
-            appearance.background = Self::ACTIVE_BACKGROUND;
-        }
+    let is_toggled = match status {
+        Status::Active { is_toggled }
+        | Status::Hovered { is_toggled }
+        | Status::Disabled { is_toggled } => is_toggled,
+    };
 
-        appearance
+    if is_toggled {
+        style.background = Background::Color(ACTIVE_BACKGROUND);
     }
 
-    fn hovered(&self, style: &Self::Style, is_selected: bool) -> toggler::Appearance {
-        let mut appearance = style.hovered(&iced::theme::Toggler::Default, is_selected);
-        if is_selected {
-            appearance.background = Self::ACTIVE_BACKGROUND;
-        }
-
-        appearance
-    }
-}
-
-impl From<Toggler> for iced::theme::Toggler {
-    fn from(style: Toggler) -> Self {
-        iced::theme::Toggler::Custom(Box::new(style))
-    }
+    style
 }

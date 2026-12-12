@@ -12,22 +12,19 @@ edition = "2021"
 
 [dependencies]
 env_logger = "0.11"
-iced = { version = "0.9", features = [ "smol" ] }
-iced_audio = { version = "0.12", default-features = false }
-iced_lazy = "0.6.1"
-iced_native = "0.10.3"
+iced = { version = "0.14", features = [ "smol", "lazy", "canvas", "image" ] }
+iced_audio = { version = "0.17", default-features = false, features = [ "knob", "h_slider" ] }
 jstation_derive = { path = "jstation_derive" }
 log = { version = "0.4", features = ["release_max_level_info"] }
 midir = "0.11"
 nom = "7.1.1"
 smallvec = { version = "1.10", features = [ "const_generics", "union" ] }
-smol = "1.3"
+smol = "2"
 thiserror = "2.0"
 
 [features]
 default = ["wgpu"]
-wgpu = ["iced/wgpu", "iced_audio/wgpu"]
-glow = ["iced/glow", "iced_audio/glow"]
+wgpu = ["iced/wgpu"]
 
 [profile.release]
 lto = true

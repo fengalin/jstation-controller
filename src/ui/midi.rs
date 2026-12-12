@@ -5,11 +5,12 @@ use std::{
     sync::{Arc, LazyLock},
 };
 
+use iced::widget::Component;
 use iced::{
+    alignment,
     widget::{column, row, text},
-    Alignment, Element, Length,
+    Element, Length,
 };
-use iced_lazy::{self, Component};
 
 use crate::jstation;
 use crate::midi::{self, port::Direction};
@@ -96,7 +97,7 @@ impl<'a, Message> Panel<'a, Message> {
     }
 }
 
-impl<'a, Message> Component<Message, iced::Renderer> for Panel<'a, Message> {
+impl<'a, Message> Component<Message> for Panel<'a, Message> {
     type State = ();
     type Event = Event;
 
@@ -123,7 +124,7 @@ impl<'a, Message> Component<Message, iced::Renderer> for Panel<'a, Message> {
         None
     }
 
-    fn view(&self, _state: &Self::State) -> Element<'_, Event, iced::Renderer> {
+    fn view(&self, _state: &Self::State) -> Element<'_, Event> {
         use Direction::*;
 
         let ports = self.ports.borrow();
@@ -148,8 +149,8 @@ impl<'a, Message> Component<Message, iced::Renderer> for Panel<'a, Message> {
         let out_label = text("Out:").width(label_width).size(18);
 
         let content: Element<_> = column![
-            row![in_label, in_pick_list].align_items(Alignment::Center),
-            row![out_label, out_pick_list].align_items(Alignment::Center)
+            row![in_label, in_pick_list].align_y(alignment::Vertical::Center),
+            row![out_label, out_pick_list].align_y(alignment::Vertical::Center)
         ]
         .spacing(10)
         .into();
@@ -163,8 +164,8 @@ impl<'a, Message> Component<Message, iced::Renderer> for Panel<'a, Message> {
     }
 }
 
-impl<'a, Message: 'a> From<Panel<'a, Message>> for Element<'a, Message, iced::Renderer> {
+impl<'a, Message: 'a> From<Panel<'a, Message>> for Element<'a, Message> {
     fn from(panel: Panel<'a, Message>) -> Self {
-        iced_lazy::component(panel)
+        iced::widget::component(panel)
     }
 }

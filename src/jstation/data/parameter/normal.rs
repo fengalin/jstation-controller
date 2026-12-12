@@ -1,6 +1,7 @@
 use crate::jstation::Error;
 
 /// A Normal (0.0..=1.0) value based on an `f32`.
+#[repr(transparent)]
 #[derive(Copy, Clone, Debug, Default, PartialEq, PartialOrd)]
 pub struct Normal(f32);
 
