@@ -12,7 +12,9 @@ edition = "2021"
 
 [dependencies]
 env_logger = "0.11"
-iced = { version = "0.14", features = [ "smol", "lazy", "canvas", "image" ] }
+# default-features = false so the renderer backend is selected solely via the
+# crate features below (iced's own default enables wgpu + tiny-skia).
+iced = { version = "0.14", default-features = false, features = [ "smol", "lazy", "canvas", "image", "crisp", "web-colors", "thread-pool", "linux-theme-detection", "x11", "wayland" ] }
 iced_audio = { version = "0.17", default-features = false, features = [ "knob", "h_slider" ] }
 jstation_derive = { path = "jstation_derive" }
 log = { version = "0.4", features = ["release_max_level_info"] }
@@ -24,7 +26,10 @@ thiserror = "2.0"
 
 [features]
 default = ["wgpu"]
-wgpu = ["iced/wgpu"]
+# wgpu GPU backend with automatic fallback to the tiny-skia software renderer
+wgpu = ["iced/wgpu", "iced/tiny-skia"]
+# pure software (tiny-skia) backend, for machines where wgpu fails
+software = ["iced/tiny-skia"]
 
 [profile.release]
 lto = true
