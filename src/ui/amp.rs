@@ -108,8 +108,7 @@ where
                 .build(),
             ]
             .align_y(alignment::Vertical::Bottom),
-        )
-        .into();
+        );
 
         // Set to true to debug layout
         if false {

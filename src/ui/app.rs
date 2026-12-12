@@ -399,7 +399,7 @@ impl App {
                         .collect::<Vec<Element<_>>>(),
                 ));
 
-                ui::modal("Store to...", progs, HideModal).into()
+                ui::modal("Store to...", progs, HideModal)
             }
             Panel::MidiConnection => ui::modal(
                 "MIDI Connection",
@@ -412,16 +412,14 @@ impl App {
                 ]
                 .align_x(alignment::Horizontal::Right),
                 HideModal,
-            )
-            .into(),
+            ),
             Panel::Tuner => ui::modal(
                 "Tuner On",
                 ui::button("Done")
                     .on_press(HideModal)
                     .style(style::Button::Active.style_fn()),
                 HideModal,
-            )
-            .into(),
+            ),
             Panel::UtilitySettings => ui::modal(
                 "Utility Settings",
                 ui::utility_settings::Panel::new(
@@ -429,8 +427,7 @@ impl App {
                     Message::from,
                 ),
                 HideModal,
-            )
-            .into(),
+            ),
         };
 
         let content: Element<_> = container(column![

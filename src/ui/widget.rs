@@ -3,8 +3,8 @@ use std::{borrow::Cow, fmt, marker::PhantomData};
 use iced::{
     alignment,
     widget::{
-        column, container, row, space, text, Button, Checkbox, Column, Container, PickList, Radio,
-        Text, TextInput, Toggler,
+        column, container, row, space, text, Button, Checkbox, PickList, Radio, Text, TextInput,
+        Toggler,
     },
     Element, Length,
 };
@@ -54,25 +54,34 @@ where
         .style(style::checkbox_style)
 }
 
+// Helpers return `Element` (stable across iced versions) rather than concrete
+// `Column`/`Container` types, whose generics change in the next iced version.
 pub fn dsp<'a, Message>(
-    title_area: Column<'a, Message>,
+    title_area: impl Into<Element<'a, Message>>,
     element: impl Into<Element<'a, Message>>,
-) -> Container<'a, Message>
+) -> Element<'a, Message>
 where
     Message: 'a,
 {
-    container(row![title_area.width(Length::Fixed(270f32)), element.into()].padding(8))
-        .width(DEFAULT_DSP_WIDTH)
-        .style(style::dsp_container_style)
+    container(
+        row![
+            container(title_area).width(Length::Fixed(270f32)),
+            element.into(),
+        ]
+        .padding(8),
+    )
+    .width(DEFAULT_DSP_WIDTH)
+    .style(style::dsp_container_style)
+    .into()
 }
 
-pub fn dsp_keep_width<'a, Message>(
-    element: impl Into<Element<'a, Message>>,
-) -> Container<'a, Message>
+pub fn dsp_keep_width<'a, Message>(element: impl Into<Element<'a, Message>>) -> Element<'a, Message>
 where
     Message: 'a,
 {
-    container(row![element.into()].padding(8)).style(style::dsp_container_style)
+    container(row![element.into()].padding(8))
+        .style(style::dsp_container_style)
+        .into()
 }
 
 pub fn label<'a>(text: impl Into<Cow<'a, str>>) -> Text<'a> {
@@ -95,7 +104,7 @@ pub fn modal<'a, Message>(
     title: &'a str,
     element: impl Into<Element<'a, Message>>,
     on_hide: Message,
-) -> Container<'a, Message>
+) -> Element<'a, Message>
 where
     Message: 'a + Clone,
 {
@@ -124,6 +133,7 @@ where
     .center_x(Length::Fill)
     .height(Length::Fill)
     .center_y(Length::Fill)
+    .into()
 }
 
 pub fn pick_list<'a, T, Message>(
@@ -159,7 +169,7 @@ pub fn switch<'a, Field, Message, OnChange, Output>(
     name: &'a str,
     field: Field,
     on_change: OnChange,
-) -> Column<'a, Message>
+) -> Element<'a, Message>
 where
     Field: BoolParameter,
     Message: 'a,
@@ -172,6 +182,7 @@ where
         toggler(field.is_true(), move |is_true| (on_change)(is_true).into())
     ]
     .align_x(alignment::Horizontal::Left)
+    .into()
 }
 
 pub fn text_input<'a, Message>(placeholder: &str, value: &str) -> TextInput<'a, Message>
@@ -218,7 +229,7 @@ fn build_knob<'a, Field, Message, OnChange, OnRelease, Output>(
     name: Option<&'a str>,
     on_change: OnChange,
     on_release: Option<OnRelease>,
-) -> Column<'a, Option<Message>>
+) -> Element<'a, Option<Message>>
 where
     Field: DiscreteParameter + fmt::Display + fmt::Debug,
     Message: 'a,
@@ -247,6 +258,7 @@ where
     ]
     .spacing(5)
     .align_x(alignment::Horizontal::Center)
+    .into()
 }
 
 pub fn knob<'a, Field, Message, OnChange, Output>(
@@ -309,7 +321,7 @@ where
     }
 
     #[track_caller]
-    pub fn build(self) -> Column<'a, Option<Message>> {
+    pub fn build(self) -> Element<'a, Option<Message>> {
         let on_release_none = Option::<fn() -> Option<Output>>::None;
         build_knob(self.field, self.name, self.on_change, on_release_none)
     }
@@ -340,7 +352,7 @@ where
     OnRelease: 'a + Fn() -> Option<Output>,
 {
     #[track_caller]
-    pub fn build(self) -> Column<'a, Option<Message>> {
+    pub fn build(self) -> Element<'a, Option<Message>> {
         build_knob(self.field, self.name, self.on_change, Some(self.on_release))
     }
 }

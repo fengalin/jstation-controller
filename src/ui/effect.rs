@@ -119,7 +119,7 @@ where
         if false {
             Element::from(content).explain(iced::Color::WHITE)
         } else {
-            content.into()
+            content
         }
     }
 }
