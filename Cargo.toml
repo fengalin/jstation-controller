@@ -17,7 +17,7 @@ iced_audio = { version = "0.17", default-features = false, features = [ "knob", 
 jstation_derive = { path = "jstation_derive" }
 log = { version = "0.4", features = ["release_max_level_info"] }
 midir = "0.11"
-nom = "7.1.1"
+nom = "8"
 smallvec = { version = "1.10", features = [ "const_generics", "union" ] }
 smol = "2"
 thiserror = "2.0"
