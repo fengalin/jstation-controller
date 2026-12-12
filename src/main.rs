@@ -21,6 +21,8 @@ pub fn main() -> iced::Result {
         .window_size((800, 800))
         .settings(iced::Settings {
             id: Some("org.fengalin.jstation-controller".to_string()),
+            // iced 0.9 defaulted to 20.0, iced 0.14 defaults to 16.0
+            default_text_size: 20.0.into(),
             ..Default::default()
         })
         .run()
