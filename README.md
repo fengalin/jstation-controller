@@ -5,8 +5,9 @@
 Pre-built packages are available for Linux, macOS and Windows from the
 [release page](https://github.com/fengalin/jstation-controller/releases).
 
-Note: the default packages use the `wgpu` backend. If you run into errors, try
-the alternative: `glow`.
+Note: the default packages use the `wgpu` backend, with automatic fallback to
+the `tiny-skia` software renderer. If you run into errors, try the
+alternative `*-software` package (pure `tiny-skia` backend).
 
 See the dedicated chapter below if you want to build the application from source.
 
@@ -92,9 +93,10 @@ See also the CI workflow.
 
 ### Features
 
-* `wgpu` (default): use the `wgpu` graphics backend.
-* `glow`: use the `glow` graphics backend. Use this backend if you run into
-  errors using `wgpu`.
+* `wgpu` (default): use the `wgpu` graphics backend, with automatic fallback to
+  the `tiny-skia` software renderer if `wgpu` fails to initialize.
+* `software`: use the `tiny-skia` software backend only. Use this backend if
+  you run into errors using `wgpu` (e.g. `--no-default-features --features software`).
 
 ### Build
 

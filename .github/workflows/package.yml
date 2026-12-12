@@ -102,10 +102,18 @@ jobs:
       shell: bash
 
     - name: Build for x86_64
-      run: cargo build --release --target=x86_64-apple-darwin
+      run: |
+        cargo build --release --target=x86_64-apple-darwin
+        mv target/x86_64-apple-darwin/release/${APP_NAME} target/x86_64-apple-darwin/release/${APP_NAME}-wgpu
+        cargo build --release --target=x86_64-apple-darwin --no-default-features --features software
+        mv target/x86_64-apple-darwin/release/${APP_NAME} target/x86_64-apple-darwin/release/${APP_NAME}-software
 
     - name: Build for aarch64
-      run: cargo build --release --target=aarch64-apple-darwin
+      run: |
+        cargo build --release --target=aarch64-apple-darwin
+        mv target/aarch64-apple-darwin/release/${APP_NAME} target/aarch64-apple-darwin/release/${APP_NAME}-wgpu
+        cargo build --release --target=aarch64-apple-darwin --no-default-features --features software
+        mv target/aarch64-apple-darwin/release/${APP_NAME} target/aarch64-apple-darwin/release/${APP_NAME}-software
 
     - name: Install cargo-about
       run: cargo install cargo-about
@@ -115,7 +123,9 @@ jobs:
         mkdir -p temp/${{ env.app_variant }}
         cp README.md temp/${{ env.app_variant }}
         cargo-about generate -o temp/${{ env.app_variant }}/LICENSES.html about.hbs
-        lipo target/x86_64-apple-darwin/release/${APP_NAME} target/aarch64-apple-darwin/release/${APP_NAME} -output temp/${{ env.app_variant }}/${APP_NAME} -create
+        for BACKEND in "-wgpu" "-software"; do \
+          lipo target/x86_64-apple-darwin/release/${APP_NAME}${BACKEND} target/aarch64-apple-darwin/release/${APP_NAME}${BACKEND} -output temp/${{ env.app_variant }}/${APP_NAME}${BACKEND} -create; \
+        done
         mkdir -p packages
         cd packages
         TAR=${{ env.app_variant }}.tar.gz
