@@ -24,6 +24,10 @@ smallvec = { version = "1.10", features = [ "const_generics", "union" ] }
 smol = "2"
 thiserror = "2.0"
 
+[dev-dependencies]
+iced_test = "0.14"
+png = "0.18"
+
 [features]
 default = ["wgpu"]
 # wgpu GPU backend with automatic fallback to the tiny-skia software renderer

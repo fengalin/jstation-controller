@@ -8,12 +8,9 @@ mod jstation;
 mod ui;
 pub use ui::{app, APP_NAME};
 
-pub fn main() -> iced::Result {
-    // FIXME use tracer instead?
-    env_logger::Builder::new()
-        .filter_module("jstation_controller", log::LevelFilter::Debug)
-        .init();
-
+fn application() -> iced::Application<
+    impl iced::Program<State = app::App, Message = app::Message, Theme = iced::Theme>,
+> {
     iced::application(app::App::boot, app::App::update, app::App::view)
         .title(app::App::title)
         .theme(app::App::theme)
@@ -25,5 +22,13 @@ pub fn main() -> iced::Result {
             default_text_size: 20.0.into(),
             ..Default::default()
         })
-        .run()
+}
+
+pub fn main() -> iced::Result {
+    // FIXME use tracer instead?
+    env_logger::Builder::new()
+        .filter_module("jstation_controller", log::LevelFilter::Debug)
+        .init();
+
+    application().run()
 }

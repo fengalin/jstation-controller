@@ -1,0 +1,127 @@
+//! Headless spike: runs the real application in `iced_test`'s `Emulator`
+//! (subscriptions and tasks included) against the actual J-Station, then
+//! captures a screenshot, to evaluate headless layout iteration.
+//!
+//! Requires the J-Station to be connected and no other instance of this
+//! application to be running. Run with:
+//!
+//! ```sh
+//! cargo test headless_spike -- --ignored --nocapture
+//! ```
+//!
+//! Environment variables:
+//! - `SPIKE_SECS`: how long to run before capturing (default: 20)
+//! - `SPIKE_PNG`: output path (default: `target/headless-spike.png`)
+//! - `SPIKE_HEIGHT`: viewport height in logical pixels (default: 800), use a
+//!   tall value to capture the full scrollable content
+//! - `SPIKE_WIDTH`: viewport width in logical pixels (default: 800)
+//! - `SPIKE_PANEL`: open a modal before capturing (`midi`, `store`, `utility`,
+//!   `tuner`)
+
+use std::time::{Duration, Instant};
+
+use iced_test::emulator::{Event, Mode};
+use iced_test::runtime::futures::futures::channel::mpsc;
+use iced_test::Emulator;
+
+use crate::jstation::data::{ProgramId, ProgramNb};
+use crate::jstation::prelude::*;
+
+#[test]
+#[ignore = "requires the J-Station hardware"]
+fn headless_screenshot() {
+    let program = crate::application();
+    let theme = iced::Theme::Dark;
+
+    let (sender, mut receiver) = mpsc::channel(100);
+    let width = std::env::var("SPIKE_WIDTH")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(800.0);
+    let height = std::env::var("SPIKE_HEIGHT")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(800.0);
+    let mut emulator = Emulator::new(
+        sender,
+        &program,
+        Mode::Immediate,
+        iced::Size::new(width, height),
+    );
+
+    let secs = std::env::var("SPIKE_SECS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(20);
+    let start = Instant::now();
+
+    while start.elapsed() < Duration::from_secs(secs) {
+        if let Some(event) = receiver.try_next().ok().flatten() {
+            match event {
+                Event::Action(action) => emulator.perform(&program, action),
+                Event::Failed(instruction) => panic!("instruction failed: {instruction}"),
+                Event::Ready => {}
+            }
+        } else {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    if let Ok(panel) = std::env::var("SPIKE_PANEL") {
+        let message = match panel.as_str() {
+            "midi" => Some(super::Message::ShowMidiConnection),
+            "store" => Some(super::Message::ShowStoreTo),
+            "utility" => Some(super::Message::ShowUtilitySettings),
+            "tuner" => Some(super::Message::ShowTuner),
+            _ => None,
+        };
+        if let Some(message) = message {
+            emulator.update(&program, message);
+
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_millis(300) {
+                if let Some(event) = receiver.try_next().ok().flatten() {
+                    match event {
+                        Event::Action(action) => emulator.perform(&program, action),
+                        Event::Failed(instruction) => {
+                            panic!("instruction failed: {instruction}")
+                        }
+                        Event::Ready => {}
+                    }
+                } else {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            }
+        }
+    }
+
+    let shot = emulator.screenshot(&program, &theme, 2.0);
+    let (app, _window) = emulator.into_state();
+
+    let connected = app.jstation.iface().is_connected();
+    let current = app.jstation.cur_prog_id();
+    let loaded = ProgramNb::enumerate()
+        .filter(|nb| app.jstation.get_program(ProgramId::new_user(*nb)).is_some())
+        .count();
+
+    eprintln!("connected: {connected}");
+    eprintln!("current program: {current:?}");
+    eprintln!("user programs loaded: {loaded}");
+
+    let path =
+        std::env::var("SPIKE_PNG").unwrap_or_else(|_| "target/headless-spike.png".to_string());
+    let file = std::fs::File::create(&path).expect("create screenshot file");
+
+    let mut encoder = png::Encoder::new(file, shot.size.width, shot.size.height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+
+    let mut writer = encoder.write_header().expect("write PNG header");
+    writer.write_image_data(&shot.rgba).expect("write PNG data");
+    writer.finish().expect("finish PNG");
+
+    eprintln!("screenshot written to {path}");
+
+    assert!(connected, "headless run did not connect to the J-Station");
+    assert!(current.is_some(), "no current program after headless run");
+}
