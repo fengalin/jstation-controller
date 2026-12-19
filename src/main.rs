@@ -15,9 +15,12 @@ fn application() -> iced::Application<
         .title(app::App::title)
         .theme(app::App::theme)
         .subscription(app::App::subscription)
-        .window_size((800, 800))
+        .window_size((900, 885))
         .settings(iced::Settings {
             id: Some("org.fengalin.jstation-controller".to_string()),
+            // Render with the Fira Sans embedded by iced's `fira-sans` feature
+            // so text looks the same on every platform
+            default_font: iced::Font::with_name("Fira Sans"),
             // iced 0.9 defaulted to 20.0, iced 0.14 defaults to 16.0
             default_text_size: 20.0.into(),
             ..Default::default()

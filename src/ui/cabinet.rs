@@ -1,6 +1,6 @@
 use iced::widget::Component;
 use iced::{
-    widget::{column, row, space, text},
+    widget::{column, row, space},
     Element, Length,
 };
 
@@ -59,7 +59,7 @@ where
 
     fn view(&self, state: &Self::State) -> Element<'_, Option<Event>> {
         let mut cabinet_types = column![
-            text("Cabinet"),
+            ui::panel_title("Cabinet"),
             space().height(Length::Fixed(10f32)),
             row![
                 ui::amp_cabinet_label(self.cabinet.typ.param_name()),

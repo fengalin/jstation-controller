@@ -1,6 +1,6 @@
 use iced::widget::Component;
 use iced::{
-    widget::{column, row, space, text},
+    widget::{column, row, space},
     Element, Length,
 };
 
@@ -120,7 +120,7 @@ where
 
         let content: Element<_> = ui::dsp(
             column![
-                text("Pedal"),
+                ui::panel_title("Pedal"),
                 space().height(Length::Fixed(10f32)),
                 selection
             ],

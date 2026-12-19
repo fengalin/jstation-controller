@@ -1,6 +1,6 @@
 use iced::widget::Component;
 use iced::{
-    widget::{column, row, space, text},
+    widget::{column, row, space},
     Element, Length,
 };
 
@@ -40,7 +40,7 @@ where
         use reverb::Parameter::*;
 
         let title_area = column![
-            text("Reverb"),
+            ui::panel_title("Reverb"),
             space().height(Length::Fixed(10f32)),
             row![
                 ui::toggler(self.reverb.switch.into(), |is_on| {

@@ -31,7 +31,7 @@ where
     Checkbox::new(is_checked)
         .label(title.into())
         .on_toggle(f)
-        .size(16)
+        .size(13)
         .text_size(15)
         .spacing(6)
         .style(style::checkbox_style)
@@ -75,11 +75,20 @@ where
     .into()
 }
 
-pub fn dsp_keep_width<'a, Message>(element: impl Into<Element<'a, Message>>) -> Element<'a, Message>
+/// Height of a DSP cell holding a side-by-side panel, so panels sharing a
+/// row render as equal-height rack units.
+///
+/// Must stay at or above the natural height of the tallest cell (currently
+/// the Cabinet panel at ~108). Shorter cells keep their content top-aligned.
+const DSP_CELL_HEIGHT: f32 = 112.0;
+
+/// Wraps a DSP panel in its styled cell, keeping its content width.
+pub fn dsp_cell<'a, Message>(element: impl Into<Element<'a, Message>>) -> Element<'a, Message>
 where
     Message: 'a,
 {
     container(row![element.into()].padding(8))
+        .height(Length::Fixed(DSP_CELL_HEIGHT))
         .style(style::dsp_container_style)
         .into()
 }
@@ -88,8 +97,15 @@ pub fn label<'a>(text: impl Into<Cow<'a, str>>) -> Text<'a> {
     Text::new(text.into()).size(18)
 }
 
+/// Title of a DSP panel.
+///
+/// Inherits the default text size so all panel titles render alike.
+pub fn panel_title<'a>(text: impl Into<Cow<'a, str>>) -> Text<'a> {
+    Text::new(text.into())
+}
+
 pub fn amp_cabinet_label<'a>(text: impl Into<Cow<'a, str>>) -> Text<'a> {
-    label(text).width(Length::Fixed(85f32))
+    Text::new(text.into()).size(16).width(Length::Fixed(85f32))
 }
 
 pub fn param_label<'a>(text: impl Into<Cow<'a, str>>) -> Text<'a> {
@@ -177,7 +193,7 @@ where
     OnChange: 'a + Fn(bool) -> Output,
 {
     column![
-        label(name),
+        panel_title(name),
         space().height(iced::Length::Fixed(10f32)),
         toggler(field.is_true(), move |is_true| (on_change)(is_true).into())
     ]

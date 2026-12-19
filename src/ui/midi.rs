@@ -149,10 +149,15 @@ impl<'a, Message> Component<Message> for Panel<'a, Message> {
         let out_label = text("Out:").width(label_width).size(18);
 
         let content: Element<_> = column![
-            row![in_label, in_pick_list].align_y(alignment::Vertical::Center),
-            row![out_label, out_pick_list].align_y(alignment::Vertical::Center)
+            row![in_label, in_pick_list]
+                .width(Length::Fill)
+                .align_y(alignment::Vertical::Center),
+            row![out_label, out_pick_list]
+                .width(Length::Fill)
+                .align_y(alignment::Vertical::Center)
         ]
         .spacing(10)
+        .width(Length::Fill)
         .into();
 
         // Set to true to debug layout
