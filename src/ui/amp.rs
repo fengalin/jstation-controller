@@ -1,7 +1,7 @@
 use iced::widget::Component;
 use iced::{
     alignment,
-    widget::{column, row, space, text},
+    widget::{column, row, space},
     Element, Length,
 };
 
@@ -82,7 +82,11 @@ where
             ));
         }
 
-        let title_area = column![text("Amp"), space().height(Length::Fixed(10f32)), modeling];
+        let title_area = column![
+            ui::panel_title("Amp"),
+            space().height(Length::Fixed(10f32)),
+            modeling
+        ];
 
         use amp::Parameter::*;
         let content: Element<_> = ui::dsp(

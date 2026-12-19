@@ -1,7 +1,7 @@
 use iced::widget::Component;
 use iced::{
     alignment,
-    widget::{column, row, space, text},
+    widget::{column, row, space},
     Element, Length,
 };
 
@@ -39,7 +39,7 @@ where
 
     fn view(&self, _state: &Self::State) -> Element<'_, Option<effect::Parameter>> {
         let title_area = column![
-            text("Effect"),
+            ui::panel_title("Effect"),
             space().height(Length::Fixed(10f32)),
             row![
                 ui::toggler(self.effect.switch.into(), |is_on| {

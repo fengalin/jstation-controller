@@ -8,7 +8,7 @@ use std::{
 use iced::{
     alignment,
     widget::{column, container, row, scrollable, space, Column, Text},
-    Element, Length, Task, Theme,
+    Element, Length, Padding, Task, Theme,
 };
 
 use crate::jstation::{
@@ -265,9 +265,9 @@ impl App {
                 dsp = dsp.push(ui::amp::Panel::new(self.jstation.dsp().amp));
 
                 dsp = dsp.push(row![
-                    ui::dsp_keep_width(ui::cabinet::Panel::new(self.jstation.dsp().cabinet)),
+                    ui::dsp_cell(ui::cabinet::Panel::new(self.jstation.dsp().cabinet)),
                     space().width(Length::Fixed(10f32)),
-                    ui::dsp_keep_width(ui::noise_gate::Panel::new(self.jstation.dsp().noise_gate)),
+                    ui::dsp_cell(ui::noise_gate::Panel::new(self.jstation.dsp().noise_gate)),
                 ]);
 
                 if effect_post.is_true() {
@@ -300,6 +300,9 @@ impl App {
                                 .width(Length::Fill),
                             ])
                             .on_press(SelectProgram(prog_id))
+                            // Vertical padding tuned so the list bottom aligns
+                            // with the DSP column bottom (1-line program names)
+                            .padding([4.3, 10.0])
                             .style(style.style_fn())
                             .into()
                         })
@@ -318,15 +321,16 @@ impl App {
                     ui::button("Tuner...")
                         .on_press(ShowTuner)
                         .style(style::Button::Default.style_fn()),
-                    space().width(Length::Fixed(20f32)),
+                    space().width(Length::Fixed(10f32)),
                     ui::text_input("program name", self.jstation.dsp().name.as_str())
                         .on_input(Rename)
-                        .width(Length::Fixed(300f32)),
-                    space().width(Length::Fill),
+                        .width(Length::Fill),
                 ]
                 .width(widget::DEFAULT_DSP_WIDTH);
 
                 if self.jstation.iface().is_connected() {
+                    left_header = left_header.push(space().width(Length::Fixed(10f32)));
+
                     if self.jstation.has_changed() {
                         left_header = left_header.push(
                             ui::button("Undo")
@@ -410,6 +414,7 @@ impl App {
                         .on_press(StartScan)
                         .style(style::Button::Default.style_fn()),
                 ]
+                .width(Length::Fill)
                 .align_x(alignment::Horizontal::Right),
                 HideModal,
             ),
@@ -440,7 +445,12 @@ impl App {
                 ui::checkbox("Dark Theme", self.use_dark_them, UseDarkTheme),
             ],
         ])
-        .padding(10)
+        .padding(Padding {
+            top: 10.0,
+            right: 10.0,
+            bottom: 4.0,
+            left: 10.0,
+        })
         .width(Length::Fill)
         .height(Length::Fill)
         .style(style::background_style)

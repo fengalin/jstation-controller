@@ -43,7 +43,7 @@ where
             ui::switch("Noise Gate", self.noise_gate.switch, |is_on| {
                 Some(noise_gate::Switch::from(is_on).into())
             }),
-            space().width(Length::Fixed(25f32)),
+            space().width(Length::Fixed(10f32)),
             row![
                 ui::knob(self.noise_gate.attack_time, |normal| AttackTime(
                     noise_gate::AttackTime::from_normal(normal)
@@ -60,7 +60,6 @@ where
             .align_y(alignment::Vertical::Bottom),
         ]
         .width(Length::Fixed(230f32))
-        .height(Length::Fixed(78f32))
         .into();
 
         // Set to true to debug layout

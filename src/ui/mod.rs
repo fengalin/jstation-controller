@@ -6,7 +6,7 @@ pub mod style;
 
 pub mod widget;
 pub use widget::{
-    amp_cabinet_label, button, checkbox, dsp, dsp_keep_width, hslider, knob, label, modal,
+    amp_cabinet_label, button, checkbox, dsp, dsp_cell, hslider, knob, label, modal, panel_title,
     pick_list, radio, settings_checkbox, switch, text_input, toggler, value_label,
 };
 
