@@ -568,3 +568,6 @@ pub enum Error {
 pub enum Subscription {
     JStation,
 }
+
+#[cfg(test)]
+mod headless_spike;
