@@ -19,10 +19,12 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
 
     - name: Install deps
-      run: sudo apt install libwayland-dev libasound2-dev
+      run: sudo apt-get update && sudo apt-get install -y libwayland-dev libasound2-dev
 
     - uses: dtolnay/rust-toolchain@stable
       with:

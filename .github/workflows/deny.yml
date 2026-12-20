@@ -1,18 +1,6 @@
 name: Deny
 
-# FIXME replace this with the followings when ready:
-#on:
-#  push:
-#    branches:
-#      - main
-#  pull_request:
-#  workflow_call:
-
-on:
-  push:
-    tags:
-      - '*'
-  workflow_call:
+on: workflow_call
 
 env:
   CARGO_TERM_COLOR: always
@@ -23,7 +11,9 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
     - uses: EmbarkStudios/cargo-deny-action@v2
       with:
         log-level: warn
