@@ -8,7 +8,9 @@ accepted = [
     "MIT",
     "MIT-0",
     "MPL-2.0",
+    "NCSA",
     "OFL-1.1",
+    "Unicode-3.0",
     "Unicode-DFS-2016",
     "Zlib",
 ]

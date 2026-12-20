@@ -21,50 +21,56 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
 
     - name: Install deps
-      run: sudo apt install libwayland-dev libasound2-dev libgl-dev libx11-xcb-dev libxcb1-dev libxcb-dri2-0-dev libxcb-icccm4-dev libxcursor-dev libxkbcommon-dev libxcb-shape0-dev libxcb-xfixes0-dev
+      run: sudo apt-get update && sudo apt-get install -y libwayland-dev libasound2-dev libgl-dev libx11-xcb-dev libxcb1-dev libxcb-dri2-0-dev libxcb-icccm4-dev libxcursor-dev libxkbcommon-dev libxcb-shape0-dev libxcb-xfixes0-dev
 
     - uses: dtolnay/rust-toolchain@stable
     - uses: Swatinem/rust-cache@v2
 
     - name: Set env
       run: |
-        if [[ ${{ github.ref }} == refs/heads/* ]]; then
-          VERSION=`git rev-parse --short $GITHUB_SHA`
-        elif [[ ${{ github.ref }} == refs/tags/* ]]; then
-          VERSION=${GITHUB_REF#refs/tags/}
-        else
-          VERSION=unknown
-        fi
-        echo "version=${VERSION}" >> $GITHUB_ENV
-        echo "app_version=${APP_NAME}-${VERSION}" >> $GITHUB_ENV
-        echo "app_variant=${APP_NAME}-${VERSION}.linux-x86_64" >> $GITHUB_ENV
+        case $GITHUB_REF in
+          refs/heads/*)
+            version=$(git rev-parse --short "$GITHUB_SHA")
+            ;;
+          refs/tags/*)
+            version=${GITHUB_REF#refs/tags/}
+            ;;
+          *)
+            version=unknown
+            ;;
+        esac
+        {
+          echo "app_version=${APP_NAME}-${version}"
+          echo "app_variant=${APP_NAME}-${version}.linux-x86_64"
+        } >> "$GITHUB_ENV"
       shell: bash
 
     - name: Build linux-x86_64
       run: cargo build --release
 
     - name: Install cargo-about
-      run: cargo install cargo-about
+      run: cargo install --locked --version 0.9.3 --features cli cargo-about
 
     - name: Package
       run: |
-        mkdir -p temp/${{ env.app_variant }}
-        cp target/release/${APP_NAME} temp/${{ env.app_variant }}/
-        cp README.md temp/${{ env.app_variant }}/
-        cp res/org.fengalin.${APP_NAME}.desktop temp/${{ env.app_variant }}/
-        cargo-about generate -o temp/${{ env.app_variant }}/LICENSES.html about.hbs
+        variant="temp/$app_variant"
+        mkdir -p "$variant"
+        cp "target/release/$APP_NAME" README.md "res/org.fengalin.$APP_NAME.desktop" "$variant/"
+        cargo about generate --locked -o "$variant/LICENSES.html" about.hbs
         mkdir -p packages
         cd packages
-        TAR=${{ env.app_variant }}.tar.gz
-        tar -czf ${TAR} --directory=../temp ${{ env.app_variant }}
-        sha256sum ${TAR} > ${TAR}.sha256
+        archive="$app_variant.tar.gz"
+        tar -czf "$archive" -C ../temp "$app_variant"
+        sha256sum "$archive" > "$archive.sha256"
       shell: bash
 
     - name: Upload linux packages
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: ${{ env.app_version }}-linux
         path: packages/*
@@ -77,64 +83,71 @@ jobs:
     runs-on: macos-latest
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
 
     - name: Install latest Rust
       uses: dtolnay/rust-toolchain@stable
       with:
-          targets: x86_64-apple-darwin
+        targets: x86_64-apple-darwin,aarch64-apple-darwin
 
     - name: Setup Rust dependency caching
       uses: Swatinem/rust-cache@v2
 
     - name: Set env
       run: |
-        if [[ ${{ github.ref }} == refs/heads/* ]]; then
-          VERSION=`git rev-parse --short $GITHUB_SHA`
-        elif [[ ${{ github.ref }} == refs/tags/* ]]; then
-          VERSION=${GITHUB_REF#refs/tags/}
-        else
-          VERSION=unknown
-        fi
-        echo "version=${VERSION}" >> $GITHUB_ENV
-        echo "app_version=${APP_NAME}-${VERSION}" >> $GITHUB_ENV
-        echo "app_variant=${APP_NAME}-${VERSION}.macos" >> $GITHUB_ENV
+        case $GITHUB_REF in
+          refs/heads/*)
+            version=$(git rev-parse --short "$GITHUB_SHA")
+            ;;
+          refs/tags/*)
+            version=${GITHUB_REF#refs/tags/}
+            ;;
+          *)
+            version=unknown
+            ;;
+        esac
+        {
+          echo "app_version=${APP_NAME}-${version}"
+          echo "app_variant=${APP_NAME}-${version}.macos"
+        } >> "$GITHUB_ENV"
       shell: bash
 
-    - name: Build for x86_64
+    - name: Build macos binaries
       run: |
-        cargo build --release --target=x86_64-apple-darwin
-        mv target/x86_64-apple-darwin/release/${APP_NAME} target/x86_64-apple-darwin/release/${APP_NAME}-wgpu
-        cargo build --release --target=x86_64-apple-darwin --no-default-features --features software
-        mv target/x86_64-apple-darwin/release/${APP_NAME} target/x86_64-apple-darwin/release/${APP_NAME}-software
-
-    - name: Build for aarch64
-      run: |
-        cargo build --release --target=aarch64-apple-darwin
-        mv target/aarch64-apple-darwin/release/${APP_NAME} target/aarch64-apple-darwin/release/${APP_NAME}-wgpu
-        cargo build --release --target=aarch64-apple-darwin --no-default-features --features software
-        mv target/aarch64-apple-darwin/release/${APP_NAME} target/aarch64-apple-darwin/release/${APP_NAME}-software
+        for target in x86_64-apple-darwin aarch64-apple-darwin; do
+          cargo build --release --target "$target"
+          mv "target/$target/release/${APP_NAME}" "target/$target/release/${APP_NAME}-wgpu"
+          cargo build --release --target "$target" --no-default-features --features software
+          mv "target/$target/release/${APP_NAME}" "target/$target/release/${APP_NAME}-software"
+        done
+      shell: bash
 
     - name: Install cargo-about
-      run: cargo install cargo-about
+      run: cargo install --locked --version 0.9.3 --features cli cargo-about
 
     - name: Package
       run: |
-        mkdir -p temp/${{ env.app_variant }}
-        cp README.md temp/${{ env.app_variant }}
-        cargo-about generate -o temp/${{ env.app_variant }}/LICENSES.html about.hbs
-        for BACKEND in "-wgpu" "-software"; do \
-          lipo target/x86_64-apple-darwin/release/${APP_NAME}${BACKEND} target/aarch64-apple-darwin/release/${APP_NAME}${BACKEND} -output temp/${{ env.app_variant }}/${APP_NAME}${BACKEND} -create; \
+        variant="temp/$app_variant"
+        mkdir -p "$variant"
+        cp README.md "$variant/"
+        cargo about generate --locked -o "$variant/LICENSES.html" about.hbs
+        for backend in -wgpu -software; do
+          lipo -create \
+            "target/x86_64-apple-darwin/release/${APP_NAME}${backend}" \
+            "target/aarch64-apple-darwin/release/${APP_NAME}${backend}" \
+            -output "$variant/${APP_NAME}${backend}"
         done
         mkdir -p packages
         cd packages
-        TAR=${{ env.app_variant }}.tar.gz
-        tar -czf ${TAR} --directory=../temp ${{ env.app_variant }}
-        shasum -a 256 ${TAR} > ${TAR}.sha256
+        archive="$app_variant.tar.gz"
+        tar -czf "$archive" -C ../temp "$app_variant"
+        shasum -a 256 "$archive" > "$archive.sha256"
       shell: bash
 
     - name: Upload macos packages
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: ${{ env.app_version }}-macos
         path: packages/*
@@ -147,7 +160,9 @@ jobs:
     runs-on: windows-latest
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
 
     - name: Setup MSVC shell
       uses: ilammy/msvc-dev-cmd@v1
@@ -157,39 +172,45 @@ jobs:
 
     - name: Set env
       run: |
-        if [[ ${{ github.ref }} == refs/heads/* ]]; then
-          VERSION=`git rev-parse --short $GITHUB_SHA`
-        elif [[ ${{ github.ref }} == refs/tags/* ]]; then
-          VERSION=${GITHUB_REF#refs/tags/}
-        else
-          VERSION=unknown
-        fi
-        echo "version=${VERSION}" >> $GITHUB_ENV
-        echo "app_version=${APP_NAME}-${VERSION}" >> $GITHUB_ENV
-        echo "app_name=${APP_NAME}" >> $GITHUB_ENV
-        echo "app_variant=${APP_NAME}-${VERSION}.windows-x86_64" >> $GITHUB_ENV
+        case $GITHUB_REF in
+          refs/heads/*)
+            version=$(git rev-parse --short "$GITHUB_SHA")
+            ;;
+          refs/tags/*)
+            version=${GITHUB_REF#refs/tags/}
+            ;;
+          *)
+            version=unknown
+            ;;
+        esac
+        {
+          echo "app_version=${APP_NAME}-${version}"
+          echo "app_variant=${APP_NAME}-${version}.windows-x86_64"
+        } >> "$GITHUB_ENV"
       shell: bash
 
     - name: Build windows-x86_64
       run: cargo build --release
 
     - name: Install cargo-about
-      run: cargo install cargo-about
+      run: cargo install --locked --version 0.9.3 --features cli cargo-about
 
     - name: Package
       run: |
-        mkdir "temp\${{ env.app_variant }}"
-        Copy-Item README.md "temp\${{ env.app_variant }}\"
-        Copy-Item "target\release\${{ env.app_name }}.exe" "temp\${{ env.app_variant }}\"
-        cargo-about generate -o "temp\${{ env.app_variant }}\LICENSES.html" about.hbs
-        mkdir packages
+        $variant = "temp\$($env:app_variant)"
+        $null = New-Item -ItemType Directory -Force -Path $variant
+        Copy-Item README.md $variant
+        Copy-Item "target\release\$($env:APP_NAME).exe" $variant
+        cargo about generate --locked -o "$variant\LICENSES.html" about.hbs
+        $null = New-Item -ItemType Directory -Force -Path packages
         cd packages
-        $archive = "${{ env.app_variant }}.zip"
-        Compress-Archive -Path "..\temp\${{ env.app_variant }}" -DestinationPath $archive -CompressionLevel Optimal
-        Get-FileHash $archive -Algorithm SHA256 > "$archive.sha256"
+        $archive = "$($env:app_variant).zip"
+        Compress-Archive -Path "..\temp\$($env:app_variant)" -DestinationPath $archive -CompressionLevel Optimal
+        $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+        "$hash  $archive" | Out-File "$archive.sha256" -Encoding ascii -Width 2048
 
     - name: Upload windows packages
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: ${{ env.app_version }}-windows
         path: packages/*
