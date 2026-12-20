@@ -175,7 +175,12 @@ impl App {
 
     fn export_dump(&mut self, kind: DumpKind, path: &Path) -> Result<(), Error> {
         let (bytes, noun) = match kind {
-            DumpKind::Bank => (self.jstation.export_bank(), "bank"),
+            DumpKind::Bank => (
+                self.jstation
+                    .export_bank()
+                    .ok_or_else(|| Error::NoProgramsLoaded(self.jstation.programs_bank()))?,
+                "bank",
+            ),
             DumpKind::Program => (
                 self.jstation
                     .export_program()
@@ -776,6 +781,8 @@ pub enum Error {
     UnexpectedProgram(ProgramId),
     #[error("No current program")]
     NoCurrentProgram,
+    #[error("No programs loaded for the {}", .0)]
+    NoProgramsLoaded(ProgramsBank),
     #[error("Couldn't read {}: {}", .path.display(), .source)]
     ReadDumpFile {
         path: PathBuf,
