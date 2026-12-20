@@ -12,6 +12,7 @@ use iced::{
     Element, Length, Padding, Task, Theme,
 };
 
+use crate::config::Config;
 use crate::jstation::{
     self,
     data::{dsp, Program, ProgramId, ProgramNb, ProgramsBank},
@@ -31,10 +32,14 @@ struct DumpDialog {
 }
 
 impl DumpDialog {
-    fn new() -> Self {
-        Self {
-            inner: rfd::FileDialog::new().add_filter("Sysex", &["syx"]),
+    fn new(folder: Option<&Path>) -> Self {
+        let mut inner = rfd::FileDialog::new().add_filter("Sysex", &["syx"]);
+
+        if let Some(folder) = folder {
+            inner = inner.set_directory(folder);
         }
+
+        Self { inner }
     }
 
     fn pick(self) -> Option<PathBuf> {
@@ -55,6 +60,7 @@ pub struct App {
     panel: Panel,
     use_dark_them: bool,
     status_text: Cow<'static, str>,
+    config: Config,
 }
 
 impl App {
@@ -200,6 +206,7 @@ impl App {
             panel: Panel::default(),
             use_dark_them: true,
             status_text: Default::default(),
+            config: Config::load(),
         };
 
         app.refresh_ports();
@@ -308,23 +315,29 @@ impl App {
                 Ok(())
             }
             PickImport(kind) => {
-                return Task::perform(smol::unblock(|| DumpDialog::new().pick()), move |path| {
-                    Import(kind, path)
-                });
+                let folder = self.config.dump_folder().map(Path::to_path_buf);
+
+                return Task::perform(
+                    smol::unblock(move || DumpDialog::new(folder.as_deref()).pick()),
+                    move |path| Import(kind, path),
+                );
             }
             PickExport(kind) => {
                 let Some(file_name) = self.get_export_file_name(kind) else {
                     self.show_error(Error::NoCurrentProgram);
                     return Task::none();
                 };
+                let folder = self.config.dump_folder().map(Path::to_path_buf);
 
                 return Task::perform(
-                    smol::unblock(move || DumpDialog::new().save(&file_name)),
+                    smol::unblock(move || DumpDialog::new(folder.as_deref()).save(&file_name)),
                     move |path| Export(kind, path),
                 );
             }
             Import(kind, path) => {
                 if let Some(path) = path {
+                    self.config.set_dump_folder_from_file(&path);
+
                     match self.import_dump(kind, &path) {
                         Ok(()) => self.panel = Panel::Main,
                         Err(err) => self.show_error(err),
@@ -335,6 +348,8 @@ impl App {
             }
             Export(kind, path) => {
                 if let Some(path) = path {
+                    self.config.set_dump_folder_from_file(&path);
+
                     match self.export_dump(kind, &path) {
                         Ok(()) => self.panel = Panel::Main,
                         Err(err) => self.show_error(err),
