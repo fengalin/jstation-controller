@@ -1,6 +1,8 @@
 // Prevent console window from showing up on Windows
 #![windows_subsystem = "windows"]
 
+mod config;
+
 mod midi;
 
 mod jstation;

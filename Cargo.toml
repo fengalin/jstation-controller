@@ -12,6 +12,7 @@ edition = "2021"
 
 [dependencies]
 env_logger = "0.11"
+etcetera = "0.11"
 # default-features = false so the renderer backend is selected solely via the
 # crate features below (iced's own default enables wgpu + tiny-skia).
 iced = { version = "0.14", default-features = false, features = [ "smol", "lazy", "canvas", "image", "crisp", "web-colors", "thread-pool", "linux-theme-detection", "x11", "wayland", "fira-sans" ] }
@@ -21,9 +22,11 @@ log = { version = "0.4", features = ["release_max_level_info"] }
 midir = "0.11"
 nom = "8"
 rfd = { version = "0.18", default-features = false, features = [ "xdg-portal" ] }
+serde = { version = "1", features = [ "derive" ] }
 smallvec = { version = "1.10", features = [ "const_generics", "union" ] }
 smol = "2"
 thiserror = "2.0"
+toml = "1"
 
 [dev-dependencies]
 iced_test = "0.14"
