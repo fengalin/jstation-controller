@@ -346,15 +346,18 @@ impl JStationImpl for JStation {
             .programs
             .values()
             .filter(|prog| prog.id().bank() == self.bank)
+            .map(|prog| Program::new(prog.export_id(), prog.data().clone()))
             .collect::<Vec<_>>();
 
-        (!programs.is_empty()).then(|| Dump::build_from_bank(programs))
+        (!programs.is_empty()).then(|| Dump::build_from_bank(&programs))
     }
 
     fn export_program(&self) -> Option<Vec<u8>> {
         self.cur_prog_id
             .and_then(|prog_id| self.programs.get(&prog_id))
-            .map(Dump::build_from_program)
+            .map(|prog| {
+                Dump::build_from_program(&Program::new(prog.export_id(), prog.data().clone()))
+            })
     }
 
     fn undo(&mut self) -> Result<(), Error> {
@@ -496,6 +499,8 @@ pub trait JStationImpl {
     /// Builds a J-Edit bank dump payload from the selected bank's loaded programs.
     ///
     /// Returns `None` when the selected bank has no loaded programs.
+    /// Factory presets are written with user bank ids, so the payload can be
+    /// imported into a user bank by any application.
     fn export_bank(&self) -> Option<Vec<u8>> {
         self.inner().export_bank()
     }
@@ -503,6 +508,7 @@ pub trait JStationImpl {
     /// Builds an isolated J-Edit dump payload for the current program.
     ///
     /// Returns `None` when no program is current.
+    /// Factory presets are written with user bank ids.
     fn export_program(&self) -> Option<Vec<u8>> {
         self.inner().export_program()
     }
@@ -670,7 +676,10 @@ mod tests {
             panic!("expected a bank payload");
         };
         assert_eq!(parsed.len(), 1);
-        assert_eq!(parsed[0].id().bank(), ProgramsBank::Factory);
+        // Factory presets are exported with user bank ids.
+        assert_eq!(parsed[0].id().bank(), ProgramsBank::User);
+        assert_eq!(parsed[0].id().nb(), programs[1].id().nb());
+        assert_eq!(parsed[0].name(), "Factory Clean");
     }
 
     #[test]
@@ -751,6 +760,25 @@ mod tests {
 
         let id = ProgramId::new_user(ProgramNb::try_from(6).expect("valid number"));
         let prog = program(ProgramsBank::User, 6, "Solo", 5);
+        jstation.programs.insert(id, prog);
+        jstation.cur_prog_id = Some(id);
+
+        let bytes = jstation.export_program().expect("current program");
+
+        let Dump::Program(parsed) = Dump::parse(&bytes).expect("valid program payload") else {
+            panic!("expected a program payload");
+        };
+
+        assert_eq!(parsed.id().nb(), ProgramNb::default());
+        assert_eq!(parsed.id().bank(), ProgramsBank::User);
+        assert_eq!(parsed.name(), "Solo");
+    }
+
+    #[test]
+    fn export_program_factory_writes_user_bank_ids() {
+        let mut jstation = jstation();
+        let id = ProgramId::new_factory(ProgramNb::try_from(6).expect("valid number"));
+        let prog = program(ProgramsBank::Factory, 6, "Solo", 5);
         jstation.programs.insert(id, prog);
         jstation.cur_prog_id = Some(id);
 

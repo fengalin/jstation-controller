@@ -23,6 +23,15 @@ impl Program {
         self.id
     }
 
+    /// Returns the id to write in a dump payload, mapping factory presets to user bank ids.
+    pub fn export_id(&self) -> ProgramId {
+        if self.id.bank().is_factory() {
+            ProgramId::new_user(self.id.nb())
+        } else {
+            self.id
+        }
+    }
+
     pub fn data(&self) -> &ProgramData {
         &self.data
     }
