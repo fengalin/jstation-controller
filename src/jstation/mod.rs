@@ -36,6 +36,7 @@ pub struct JStation {
     cur_prog_id: Option<ProgramId>,
     has_changed: bool,
     pending_factory_request: Option<ProgramId>,
+    bank_dump_in_progress: bool,
     restore: Option<Restore>,
     restore_outcome: Option<Result<usize, Error>>,
 }
@@ -65,6 +66,7 @@ impl JStation {
             cur_prog_id: None,
             has_changed: false,
             pending_factory_request: None,
+            bank_dump_in_progress: false,
             restore: None,
             restore_outcome: None,
         }
@@ -210,6 +212,10 @@ impl JStationImpl for JStation {
         self.pending_factory_request.is_some()
     }
 
+    fn bank_dump_in_progress(&self) -> bool {
+        self.bank_dump_in_progress
+    }
+
     fn get_program(&self, prog_id: ProgramId) -> Option<&Program> {
         self.programs.get(&prog_id)
     }
@@ -225,6 +231,7 @@ impl JStationImpl for JStation {
         self.cur_prog_id = None;
         self.has_changed = false;
         self.pending_factory_request = None;
+        self.bank_dump_in_progress = false;
         self.restore = None;
         self.restore_outcome = None;
     }
@@ -261,6 +268,7 @@ impl JStationImpl for JStation {
 
                         if self.programs.is_empty() {
                             self.iface.bank_dump()?;
+                            self.bank_dump_in_progress = true;
                         }
                         // When changing channel from the J-Station,
                         // `NotifyUtility` is sent on the new channel.
@@ -303,6 +311,7 @@ impl JStationImpl for JStation {
                         self.bank = ProgramsBank::default();
                     }
                     EndBankDumpResp(_) => {
+                        self.bank_dump_in_progress = false;
                         self.iface.program_update_req()?;
                     }
                     ToMessageResp(resp) => match resp.res {
@@ -556,6 +565,11 @@ pub trait JStationImpl {
     /// Returns whether a factory bank download is running.
     fn factory_download_in_progress(&self) -> bool {
         self.inner().factory_download_in_progress()
+    }
+
+    /// Returns whether the user bank dump is in progress.
+    fn bank_dump_in_progress(&self) -> bool {
+        self.inner().bank_dump_in_progress()
     }
 
     fn get_program(&self, prog_id: ProgramId) -> Option<&Program> {
@@ -846,6 +860,29 @@ mod tests {
             jstation.start_restore(std::slice::from_ref(&prog)),
             Err(Error::FactoryBankReadOnly)
         ));
+    }
+
+    #[test]
+    fn end_bank_dump_resp_clears_bank_dump_in_progress() {
+        let mut jstation = jstation();
+        jstation.bank_dump_in_progress = true;
+
+        let bytes = procedure::EndBankDumpResp.build_for(Channel::ALL);
+        let (_, msg) = midi::sysex::parse(&bytes).expect("valid sysex");
+        // The program update request fails (not connected) once the flag is cleared.
+        let _ = jstation.handle_device(Message::SysEx(Arc::new(msg)));
+
+        assert!(!jstation.bank_dump_in_progress());
+    }
+
+    #[test]
+    fn clear_resets_bank_dump_in_progress() {
+        let mut jstation = jstation();
+        jstation.bank_dump_in_progress = true;
+
+        jstation.clear();
+
+        assert!(!jstation.bank_dump_in_progress());
     }
 
     #[test]
