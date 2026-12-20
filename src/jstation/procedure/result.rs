@@ -18,7 +18,7 @@ impl ProcedureBuilder for ToMessageResp {
             Err(err) => err.into(),
         };
 
-        buffer.push_fixed_size_data([req_proc ,code].into_iter());
+        buffer.push_fixed_size_data([req_proc, code].into_iter());
     }
 }
 
@@ -27,10 +27,37 @@ impl ToMessageResp {
         let (i, req_proc) = take_split_bytes_u8(input, checksum)?;
         let (i, code) = take_split_bytes_u8(i, checksum)?;
 
-        Ok((i, ToMessageResp { res: try_from(req_proc, code) }))
+        Ok((
+            i,
+            ToMessageResp {
+                res: Self::result_from_code(req_proc, code),
+            },
+        ))
+    }
+
+    fn result_from_code(req_proc: u8, code: u8) -> Result<u8, Error> {
+        use Error::*;
+
+        match code {
+            0 => Ok(req_proc),
+            1 => Err(ProcedureId { req_proc }),
+            2 => Err(ProcedureVersion { req_proc }),
+            3 => Err(SysexChecksum { req_proc }),
+            4 => Err(SysexSize { req_proc }),
+            5 => Err(MIDIOverrun { req_proc }),
+            6 => Err(ProgramNumber { req_proc }),
+            7 => Err(UserProgramNumber { req_proc }),
+            8 => Err(BankNumber { req_proc }),
+            9 => Err(DataCount { req_proc }),
+            10 => Err(OSCommand { req_proc }),
+            11 => Err(OSCommandMode { req_proc }),
+            other => Err(Unknown {
+                req_proc,
+                code: other,
+            }),
+        }
     }
 }
-
 
 #[derive(Clone, Copy, Debug, thiserror::Error)]
 pub enum Error {
@@ -79,25 +106,5 @@ impl From<Error> for (u8, u8) {
             OSCommandMode { req_proc } => (req_proc, 11),
             Unknown { req_proc, code } => (req_proc, code),
         }
-    }
-}
-
-fn try_from(req_proc: u8, code: u8) -> Result<u8, Error> {
-    use Error::*;
-
-    match code {
-        0 => Ok(req_proc),
-        1 => Err(ProcedureId { req_proc }),
-        2 => Err(ProcedureVersion { req_proc }),
-        3 => Err(SysexChecksum { req_proc }),
-        4 => Err(SysexSize { req_proc }),
-        5 => Err(MIDIOverrun { req_proc }),
-        6 => Err(ProgramNumber { req_proc }),
-        7 => Err(UserProgramNumber { req_proc }),
-        8 => Err(BankNumber { req_proc }),
-        9 => Err(DataCount { req_proc }),
-        10 => Err(OSCommand { req_proc }),
-        11 => Err(OSCommandMode { req_proc }),
-        other => Err(Unknown { req_proc, code: other }),
     }
 }

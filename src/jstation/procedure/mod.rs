@@ -85,11 +85,11 @@ macro_rules! declare_procs {
 }
 
 declare_procs!(
-    bank_dump: BankDumpReq, StartBankDumpResp, EndBankDumpResp;
+    bank_dump: BankDumpReq, StartBankDumpResp, EndBankDumpResp, BankDump;
     utility_settings: UtilitySettingsReq, UtilitySettingsResp;
     notify_store: NotifyStore;
     notify_utility: NotifyUtility;
-    one_program: OneProgramReq, OneProgramResp;
+    one_program: OneProgramReq, OneProgramResp, OneProgramDump;
     program_indices: ProgramIndicesReq, ProgramIndicesResp;
     program_update: ProgramUpdateReq, ProgramUpdateResp;
     reload_program: ReloadProgramReq;
