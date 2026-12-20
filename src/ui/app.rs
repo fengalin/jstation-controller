@@ -58,6 +58,7 @@ pub struct App {
     scanner_ctx: Option<midi::scanner::Context>,
 
     panel: Panel,
+    pending_import: Option<PendingImport>,
     use_dark_them: bool,
     status_text: Cow<'static, str>,
     config: Config,
@@ -155,16 +156,16 @@ impl App {
         }
     }
 
-    fn import_dump(&mut self, kind: DumpKind, path: &Path) -> Result<(), Error> {
-        match Dump::read(kind, path)? {
-            Dump::Bank(programs) => {
+    fn apply_import(&mut self, pending: PendingImport) -> Result<(), Error> {
+        match pending {
+            PendingImport::Bank { path, programs } => {
                 let count = programs.len();
                 self.jstation.import_bank(&programs)?;
 
                 let noun = if count == 1 { "program" } else { "programs" };
                 self.set_status(format!("Imported {count} {noun} from {}", path.display()));
             }
-            Dump::Program(program) => {
+            PendingImport::Program { path, program } => {
                 self.jstation.import_program(&program)?;
                 self.set_status(format!("Imported program from {}", path.display()));
             }
@@ -209,6 +210,7 @@ impl App {
             scanner_ctx: None,
 
             panel: Panel::default(),
+            pending_import: None,
             use_dark_them: true,
             status_text: Default::default(),
             config: Config::load(),
@@ -264,6 +266,7 @@ impl App {
                     let _ = self.jstation.tuner_off();
                 }
 
+                self.pending_import = None;
                 self.panel = Panel::Main;
                 Ok(())
             }
@@ -343,13 +346,27 @@ impl App {
                 if let Some(path) = path {
                     self.config.set_dump_folder_from_file(&path);
 
-                    match self.import_dump(kind, &path) {
+                    match PendingImport::read(kind, &path) {
+                        Ok(pending) => self.pending_import = Some(pending),
+                        Err(err) => self.show_error(err),
+                    }
+                }
+
+                return Task::none();
+            }
+            AcceptImport => {
+                if let Some(pending) = self.pending_import.take() {
+                    match self.apply_import(pending) {
                         Ok(()) => self.panel = Panel::Main,
                         Err(err) => self.show_error(err),
                     }
                 }
 
                 return Task::none();
+            }
+            CancelImport => {
+                self.pending_import = None;
+                Ok(())
             }
             Export(kind, path) => {
                 if let Some(path) = path {
@@ -601,8 +618,45 @@ impl App {
                     }
                 };
 
-                ui::modal(
-                    "Import/Export",
+                let content = if let Some(pending) = &self.pending_import {
+                    let file_name = pending.file_name();
+                    let (text, can_accept) = match pending {
+                        PendingImport::Bank { programs, .. } => (
+                            format!(
+                                "Overwrite the user bank with the {} programs from {}?",
+                                programs.len(),
+                                file_name,
+                            ),
+                            true,
+                        ),
+                        PendingImport::Program { .. } => match &cur_prog {
+                            Some(prog) => (
+                                format!("Overwrite current program {prog} with {}?", file_name),
+                                true,
+                            ),
+                            None => ("No current program to overwrite.".to_string(), false),
+                        },
+                    };
+
+                    let accept = ui::button("Accept")
+                        .style(style::Button::Active.style_fn())
+                        .width(Length::Fill);
+                    let accept = if can_accept {
+                        accept.on_press(AcceptImport)
+                    } else {
+                        accept
+                    };
+
+                    column![
+                        Text::new(text).size(15).width(Length::Fill),
+                        space().height(Length::Fixed(20f32)),
+                        row![
+                            action_button("Cancel".to_string(), CancelImport, true),
+                            space().width(Length::Fixed(10f32)),
+                            accept,
+                        ],
+                    ]
+                } else {
                     column![
                         action_button(
                             "Import bank...".to_string(),
@@ -633,9 +687,10 @@ impl App {
                             PickExport(DumpKind::Program),
                             can_export && cur_prog.is_some(),
                         ),
-                    ],
-                    HideModal,
-                )
+                    ]
+                };
+
+                ui::modal("Import/Export", content, HideModal)
             }
         };
 
@@ -669,6 +724,18 @@ impl App {
     }
 }
 
+/// An import read from a file, applied only once confirmed.
+enum PendingImport {
+    Bank {
+        path: PathBuf,
+        programs: Vec<Program>,
+    },
+    Program {
+        path: PathBuf,
+        program: Program,
+    },
+}
+
 #[derive(Debug, Clone)]
 pub enum Message {
     JStation(Result<jstation::Message, jstation::Error>),
@@ -686,6 +753,8 @@ pub enum Message {
     PickExport(DumpKind),
     Import(DumpKind, Option<PathBuf>),
     Export(DumpKind, Option<PathBuf>),
+    AcceptImport,
+    CancelImport,
     StartScan,
     StoreTo(ProgramNb),
     Undo,
@@ -810,17 +879,41 @@ pub enum Subscription {
 }
 
 impl Dump {
-    fn read(kind: DumpKind, path: &Path) -> Result<Self, Error> {
+    fn read(path: &Path) -> Result<Self, Error> {
         let bytes = std::fs::read(path).map_err(|source| Error::ReadDumpFile {
             path: path.to_path_buf(),
             source,
         })?;
-        let payload = Self::parse(&bytes).map_err(|_| Error::ParseDumpFile {
-            path: path.to_path_buf(),
-        })?;
 
-        match (kind, &payload) {
-            (DumpKind::Bank, Dump::Bank(_)) | (DumpKind::Program, Dump::Program(_)) => Ok(payload),
+        Self::parse(&bytes).map_err(|_| Error::ParseDumpFile {
+            path: path.to_path_buf(),
+        })
+    }
+}
+
+impl PendingImport {
+    fn file_name(&self) -> Cow<'_, str> {
+        let path = match self {
+            Self::Bank { path, .. } | Self::Program { path, .. } => path,
+        };
+
+        path.file_name()
+            .unwrap_or(path.as_os_str())
+            .to_string_lossy()
+    }
+
+    fn read(kind: DumpKind, path: &Path) -> Result<Self, Error> {
+        let payload = Dump::read(path)?;
+
+        match (kind, payload) {
+            (DumpKind::Bank, Dump::Bank(programs)) => Ok(Self::Bank {
+                path: path.to_path_buf(),
+                programs,
+            }),
+            (DumpKind::Program, Dump::Program(program)) => Ok(Self::Program {
+                path: path.to_path_buf(),
+                program,
+            }),
             (DumpKind::Bank, Dump::Program(_)) => Err(Error::NotBankDumpFile {
                 path: path.to_path_buf(),
             }),
