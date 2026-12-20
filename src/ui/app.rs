@@ -117,6 +117,10 @@ impl App {
             }
         }
 
+        if let Some(outcome) = self.jstation.take_restore_outcome() {
+            return Ok(Task::done(Message::RestoreFinished(outcome)));
+        }
+
         Ok(Task::none())
     }
 
@@ -156,20 +160,10 @@ impl App {
         }
     }
 
-    fn apply_import(&mut self, pending: PendingImport) -> Result<(), Error> {
-        match pending {
-            PendingImport::Bank { path, programs } => {
-                let count = programs.len();
-                self.jstation.import_bank(&programs)?;
-
-                let noun = if count == 1 { "program" } else { "programs" };
-                self.set_status(format!("Imported {count} {noun} from {}", path.display()));
-            }
-            PendingImport::Program { path, program } => {
-                self.jstation.import_program(&program)?;
-                self.set_status(format!("Imported program from {}", path.display()));
-            }
-        }
+    fn apply_import(&mut self, path: PathBuf, program: Program) -> Result<(), Error> {
+        self.jstation.import_program(&program)?;
+        self.set_status(format!("Imported program from {}", path.display()));
+        self.panel = Panel::Main;
 
         Ok(())
     }
@@ -266,6 +260,7 @@ impl App {
                     let _ = self.jstation.tuner_off();
                 }
 
+                self.jstation.cancel_restore();
                 self.pending_import = None;
                 self.panel = Panel::Main;
                 Ok(())
@@ -356,15 +351,48 @@ impl App {
             }
             AcceptImport => {
                 if let Some(pending) = self.pending_import.take() {
-                    match self.apply_import(pending) {
-                        Ok(()) => self.panel = Panel::Main,
-                        Err(err) => self.show_error(err),
+                    let result = match pending {
+                        PendingImport::Bank { path, programs } => {
+                            let result = self.jstation.start_restore(&programs);
+                            self.pending_import = Some(PendingImport::Bank { path, programs });
+
+                            result.map_err(Into::into)
+                        }
+                        PendingImport::Program { path, program } => {
+                            self.apply_import(path, program)
+                        }
+                    };
+
+                    if let Err(err) = result {
+                        self.show_error(err);
                     }
                 }
 
                 return Task::none();
             }
+            RestoreFinished(outcome) => {
+                let Some(PendingImport::Bank { path, .. }) = self.pending_import.take() else {
+                    log::error!("Restore outcome without a pending bank import");
+                    return Task::none();
+                };
+
+                match outcome {
+                    Ok(count) => {
+                        let noun = if count == 1 { "program" } else { "programs" };
+                        self.set_status(format!("Imported {count} {noun} from {}", path.display()));
+                        self.panel = Panel::Main;
+                    }
+                    Err(err) => self.show_error(err),
+                }
+
+                return Task::none();
+            }
             CancelImport => {
+                self.pending_import = None;
+                Ok(())
+            }
+            CancelRestore => {
+                self.jstation.cancel_restore();
                 self.pending_import = None;
                 Ok(())
             }
@@ -618,17 +646,34 @@ impl App {
                     }
                 };
 
-                let content = if let Some(pending) = &self.pending_import {
+                let content = if let Some(progress) = self.jstation.restore_progress() {
+                    column![
+                        Text::new(format!(
+                            "Restoring program {} / {}: {}",
+                            progress.current, progress.total, progress.name
+                        ))
+                        .size(15)
+                        .width(Length::Fill),
+                        space().height(Length::Fixed(20f32)),
+                        action_button("Cancel".to_string(), CancelRestore, true),
+                    ]
+                } else if let Some(pending) = &self.pending_import {
                     let file_name = pending.file_name();
                     let (text, can_accept) = match pending {
-                        PendingImport::Bank { programs, .. } => (
-                            format!(
-                                "Overwrite the user bank with the {} programs from {}?",
-                                programs.len(),
-                                file_name,
-                            ),
-                            true,
-                        ),
+                        PendingImport::Bank { programs, .. } => {
+                            if programs.is_empty() {
+                                ("No programs to import.".to_string(), false)
+                            } else {
+                                (
+                                    format!(
+                                        "Overwrite the user bank with the {} programs from {}?",
+                                        programs.len(),
+                                        file_name,
+                                    ),
+                                    true,
+                                )
+                            }
+                        }
                         PendingImport::Program { .. } => match &cur_prog {
                             Some(prog) => (
                                 format!("Overwrite current program {prog} with {}?", file_name),
@@ -755,6 +800,8 @@ pub enum Message {
     Export(DumpKind, Option<PathBuf>),
     AcceptImport,
     CancelImport,
+    RestoreFinished(Result<usize, jstation::Error>),
+    CancelRestore,
     StartScan,
     StoreTo(ProgramNb),
     Undo,
