@@ -16,6 +16,12 @@ use crate::{
     midi::Channel,
 };
 
+#[derive(Debug, Clone, Copy)]
+pub enum DumpKind {
+    Bank,
+    Program,
+}
+
 #[derive(Debug)]
 pub enum Dump {
     /// A bank dump, programs in payload order.

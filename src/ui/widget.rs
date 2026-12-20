@@ -15,8 +15,8 @@ use crate::ui::style;
 pub const DEFAULT_DSP_WIDTH: Length = Length::Fixed(622f32);
 pub const DSP_PROGRAM_SPACING: Length = Length::Fixed(10f32);
 
-pub fn button<'a, Message>(title: &'a str) -> Button<'a, Message> {
-    Button::new(text(title).size(15))
+pub fn button<'a, Message>(title: impl Into<Cow<'a, str>>) -> Button<'a, Message> {
+    Button::new(text(title.into()).size(15))
 }
 
 pub fn checkbox<'a, Message, F>(

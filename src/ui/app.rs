@@ -1,6 +1,7 @@
 use std::{
     borrow::Cow,
     cell::RefCell,
+    path::{Path, PathBuf},
     rc::Rc,
     sync::{Arc, LazyLock},
 };
@@ -14,6 +15,7 @@ use iced::{
 use crate::jstation::{
     self,
     data::{dsp, Program, ProgramId, ProgramNb, ProgramsBank},
+    dump::{Dump, DumpKind},
     prelude::*,
 };
 use crate::midi;
@@ -23,6 +25,26 @@ pub static APP_NAME: LazyLock<Arc<str>> = LazyLock::new(|| "J-Station Controller
 
 static PROGRAMS_BANKS: LazyLock<Cow<'static, [ProgramsBank]>> =
     LazyLock::new(|| vec![ProgramsBank::User, ProgramsBank::Factory].into());
+
+struct DumpDialog {
+    inner: rfd::FileDialog,
+}
+
+impl DumpDialog {
+    fn new() -> Self {
+        Self {
+            inner: rfd::FileDialog::new().add_filter("Sysex", &["syx"]),
+        }
+    }
+
+    fn pick(self) -> Option<PathBuf> {
+        self.inner.pick_file()
+    }
+
+    fn save(self, file_name: &str) -> Option<PathBuf> {
+        self.inner.set_file_name(file_name).save_file()
+    }
+}
 
 pub struct App {
     jstation: ui::JStation,
@@ -110,6 +132,60 @@ impl App {
             Ok(()) => self.ports.borrow_mut().update_from(self.jstation.iface()),
             Err(err) => self.show_error(format!("Midi ports not found: {err}")),
         }
+    }
+
+    fn get_export_file_name(&self, kind: DumpKind) -> Option<String> {
+        match kind {
+            DumpKind::Bank => Some(format!(
+                "J-Station {} Backup.syx",
+                self.jstation.programs_bank()
+            )),
+            DumpKind::Program => {
+                let prog_id = self.jstation.cur_prog_id()?;
+                let name = self.jstation.get_program(prog_id)?.name();
+
+                Some(format!("{} {}.syx", prog_id.nb(), name))
+            }
+        }
+    }
+
+    fn import_dump(&mut self, kind: DumpKind, path: &Path) -> Result<(), Error> {
+        match Dump::read(kind, path)? {
+            Dump::Bank(programs) => {
+                let count = programs.len();
+                self.jstation.import_bank(&programs)?;
+
+                let noun = if count == 1 { "program" } else { "programs" };
+                self.set_status(format!("Imported {count} {noun} from {}", path.display()));
+            }
+            Dump::Program(program) => {
+                self.jstation.import_program(&program)?;
+                self.set_status(format!("Imported program from {}", path.display()));
+            }
+        }
+
+        Ok(())
+    }
+
+    fn export_dump(&mut self, kind: DumpKind, path: &Path) -> Result<(), Error> {
+        let (bytes, noun) = match kind {
+            DumpKind::Bank => (self.jstation.export_bank(), "bank"),
+            DumpKind::Program => (
+                self.jstation
+                    .export_program()
+                    .ok_or(Error::NoCurrentProgram)?,
+                "program",
+            ),
+        };
+
+        std::fs::write(path, bytes).map_err(|source| Error::WriteDumpFile {
+            path: path.to_path_buf(),
+            source,
+        })?;
+
+        self.set_status(format!("Exported {noun} to {}", path.display()));
+
+        Ok(())
     }
 }
 
@@ -226,6 +302,46 @@ impl App {
             ShowUtilitySettings => {
                 self.panel = Panel::UtilitySettings;
                 Ok(())
+            }
+            ShowImportExport => {
+                self.panel = Panel::ImportExport;
+                Ok(())
+            }
+            PickImport(kind) => {
+                return Task::perform(smol::unblock(|| DumpDialog::new().pick()), move |path| {
+                    Import(kind, path)
+                });
+            }
+            PickExport(kind) => {
+                let Some(file_name) = self.get_export_file_name(kind) else {
+                    self.show_error(Error::NoCurrentProgram);
+                    return Task::none();
+                };
+
+                return Task::perform(
+                    smol::unblock(move || DumpDialog::new().save(&file_name)),
+                    move |path| Export(kind, path),
+                );
+            }
+            Import(kind, path) => {
+                if let Some(path) = path {
+                    match self.import_dump(kind, &path) {
+                        Ok(()) => self.panel = Panel::Main,
+                        Err(err) => self.show_error(err),
+                    }
+                }
+
+                return Task::none();
+            }
+            Export(kind, path) => {
+                if let Some(path) = path {
+                    match self.export_dump(kind, &path) {
+                        Ok(()) => self.panel = Panel::Main,
+                        Err(err) => self.show_error(err),
+                    }
+                }
+
+                return Task::none();
             }
         };
 
@@ -347,12 +463,20 @@ impl App {
                     );
                 }
 
-                let right_header = row![ui::pick_list(
+                let mut right_header = row![ui::pick_list(
                     PROGRAMS_BANKS.clone(),
                     Some(self.jstation.programs_bank()),
                     move |bank| { SelectProgramsBank(bank) }
                 )
-                .width(Length::Fill),];
+                .width(Length::Fill)];
+
+                if self.jstation.iface().is_connected() {
+                    right_header = right_header.push(space().width(Length::Fixed(10f32))).push(
+                        ui::button("Import/Export...")
+                            .on_press(ShowImportExport)
+                            .style(style::Button::Default.style_fn()),
+                    );
+                }
 
                 column![
                     row![
@@ -433,6 +557,63 @@ impl App {
                 ),
                 HideModal,
             ),
+            Panel::ImportExport => {
+                let cur_prog = self.jstation.cur_prog_id().and_then(|prog_id| {
+                    self.jstation
+                        .get_program(prog_id)
+                        .map(|prog| format!("{} {}", prog_id.nb(), prog.name()))
+                });
+                // The device rejects writes to the read-only factory bank
+                let can_import = self.jstation.programs_bank().is_user();
+
+                let action_button = |label: String, message: Message, enabled: bool| {
+                    let button = ui::button(label)
+                        .style(style::Button::Default.style_fn())
+                        .width(Length::Fill);
+
+                    if enabled {
+                        button.on_press(message)
+                    } else {
+                        button
+                    }
+                };
+
+                ui::modal(
+                    "Import/Export",
+                    column![
+                        action_button(
+                            "Import bank...".to_string(),
+                            PickImport(DumpKind::Bank),
+                            can_import,
+                        ),
+                        space().height(Length::Fixed(10f32)),
+                        action_button(
+                            "Export bank...".to_string(),
+                            PickExport(DumpKind::Bank),
+                            true,
+                        ),
+                        space().height(Length::Fixed(20f32)),
+                        action_button(
+                            cur_prog.as_deref().map_or_else(
+                                || "Import program...".to_string(),
+                                |prog| format!("Import program into {prog}..."),
+                            ),
+                            PickImport(DumpKind::Program),
+                            can_import && cur_prog.is_some(),
+                        ),
+                        space().height(Length::Fixed(10f32)),
+                        action_button(
+                            cur_prog.as_deref().map_or_else(
+                                || "Export program...".to_string(),
+                                |prog| format!("Export program {prog}..."),
+                            ),
+                            PickExport(DumpKind::Program),
+                            cur_prog.is_some(),
+                        ),
+                    ],
+                    HideModal,
+                )
+            }
         };
 
         let content: Element<_> = container(column![
@@ -477,6 +658,11 @@ pub enum Message {
     ShowMidiConnection,
     ShowStoreTo,
     ShowTuner,
+    ShowImportExport,
+    PickImport(DumpKind),
+    PickExport(DumpKind),
+    Import(DumpKind, Option<PathBuf>),
+    Export(DumpKind, Option<PathBuf>),
     StartScan,
     StoreTo(ProgramNb),
     Undo,
@@ -551,6 +737,7 @@ enum Panel {
     MidiConnection,
     Tuner,
     UtilitySettings,
+    ImportExport,
 }
 
 impl Panel {
@@ -559,7 +746,7 @@ impl Panel {
     }
 }
 
-#[derive(Clone, Debug, thiserror::Error)]
+#[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("Couldn't find J-Station")]
     JStationNotFound,
@@ -572,6 +759,24 @@ pub enum Error {
     },
     #[error("Unexpected program received {}", .0)]
     UnexpectedProgram(ProgramId),
+    #[error("No current program")]
+    NoCurrentProgram,
+    #[error("Couldn't read {}: {}", .path.display(), .source)]
+    ReadDumpFile {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("Couldn't write {}: {}", .path.display(), .source)]
+    WriteDumpFile {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("Couldn't parse {} as a J-Station dump file", .path.display())]
+    ParseDumpFile { path: PathBuf },
+    #[error("{} is not a program bank dump file", .path.display())]
+    NotBankDumpFile { path: PathBuf },
+    #[error("{} is not a single program dump file", .path.display())]
+    NotProgramDumpFile { path: PathBuf },
 }
 
 #[derive(Debug, Copy, Clone, Hash)]
@@ -579,5 +784,30 @@ pub enum Subscription {
     JStation,
 }
 
+impl Dump {
+    fn read(kind: DumpKind, path: &Path) -> Result<Self, Error> {
+        let bytes = std::fs::read(path).map_err(|source| Error::ReadDumpFile {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        let payload = Self::parse(&bytes).map_err(|_| Error::ParseDumpFile {
+            path: path.to_path_buf(),
+        })?;
+
+        match (kind, &payload) {
+            (DumpKind::Bank, Dump::Bank(_)) | (DumpKind::Program, Dump::Program(_)) => Ok(payload),
+            (DumpKind::Bank, Dump::Program(_)) => Err(Error::NotBankDumpFile {
+                path: path.to_path_buf(),
+            }),
+            (DumpKind::Program, Dump::Bank(_)) => Err(Error::NotProgramDumpFile {
+                path: path.to_path_buf(),
+            }),
+        }
+    }
+}
+
 #[cfg(test)]
 mod headless_spike;
+
+#[cfg(test)]
+mod tests;
