@@ -1,6 +1,8 @@
 pub mod data;
 pub use data::{dsp, CCParameter, Program, ProgramData, ProgramId, ProgramNb, ProgramsBank};
 
+pub mod dump;
+
 mod error;
 pub use error::Error;
 
@@ -23,6 +25,7 @@ pub mod prelude {
 
 use std::{collections::BTreeMap, sync::Arc};
 
+use dump::Dump;
 use prelude::*;
 
 pub struct JStation {
@@ -251,6 +254,64 @@ impl JStationImpl for JStation {
         Ok(())
     }
 
+    fn import_bank(&mut self, programs: &[Program]) -> Result<(), Error> {
+        for prog in programs {
+            let id = prog.id();
+            self.programs
+                .insert(id, Program::new(id, prog.data().clone()));
+
+            if self.cur_prog_id == Some(id) {
+                let prog = self.programs.get(&id).expect("program inserted above");
+
+                if self.dsp.has_changed(prog.data()) {
+                    self.dsp.set_from(prog.data())?;
+                    self.iface.store_program(prog)?;
+                }
+            }
+        }
+
+        self.update_has_changed();
+
+        Ok(())
+    }
+
+    fn import_program(&mut self, program: &Program) -> Result<(), Error> {
+        let Some(cur_prog_id) = self.cur_prog_id else {
+            log::debug!("No current program to import into");
+
+            return Ok(());
+        };
+
+        self.programs.insert(
+            cur_prog_id,
+            Program::new(cur_prog_id, program.data().clone()),
+        );
+
+        let prog = self
+            .programs
+            .get(&cur_prog_id)
+            .expect("program inserted above");
+
+        if self.dsp.has_changed(prog.data()) {
+            self.dsp.set_from(prog.data())?;
+            self.iface.store_program(prog)?;
+        }
+
+        self.update_has_changed();
+
+        Ok(())
+    }
+
+    fn export_bank(&self) -> Vec<u8> {
+        Dump::build_from_bank(self.programs.values())
+    }
+
+    fn export_program(&self) -> Option<Vec<u8>> {
+        self.cur_prog_id
+            .and_then(|prog_id| self.programs.get(&prog_id))
+            .map(Dump::build_from_program)
+    }
+
     fn undo(&mut self) -> Result<(), Error> {
         self.iface.reload_program()?;
         if let Some(cur_prog_id) = self.cur_prog_id {
@@ -365,6 +426,34 @@ pub trait JStationImpl {
         self.inner_mut().store_to(nb)
     }
 
+    /// Merges imported programs into the bank.
+    ///
+    /// When the current program is among them, applies its data to the dsp
+    /// and pushes it to the device if it differs from the current state.
+    fn import_bank(&mut self, programs: &[Program]) -> Result<(), Error> {
+        self.inner_mut().import_bank(programs)
+    }
+
+    /// Replaces the current program with an imported one.
+    ///
+    /// Pushes the imported data to the device when it differs from the current state.
+    /// Does nothing when no program is current.
+    fn import_program(&mut self, program: &Program) -> Result<(), Error> {
+        self.inner_mut().import_program(program)
+    }
+
+    /// Builds a J-Edit bank dump payload from the loaded programs.
+    fn export_bank(&self) -> Vec<u8> {
+        self.inner().export_bank()
+    }
+
+    /// Builds an isolated J-Edit dump payload for the current program.
+    ///
+    /// Returns `None` when no program is current.
+    fn export_program(&self) -> Option<Vec<u8>> {
+        self.inner().export_program()
+    }
+
     fn undo(&mut self) -> Result<(), Error> {
         self.inner_mut().undo()
     }
@@ -383,5 +472,143 @@ pub trait JStationImpl {
 
     fn update_utility_settings(&mut self, settings: dsp::UtilitySettings) {
         self.inner_mut().update_utility_settings(settings);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::jstation::dump::tests::{program, program_data};
+
+    fn jstation() -> JStation {
+        JStation::new(Arc::from("test"))
+    }
+
+    fn is_not_connected(err: &Error) -> bool {
+        match err {
+            Error::MidiNotConnected => true,
+            Error::WithContext { source, .. } => {
+                source.downcast_ref::<Error>().is_some_and(is_not_connected)
+            }
+            _ => false,
+        }
+    }
+
+    #[test]
+    fn import_bank_merges_programs() {
+        let mut jstation = jstation();
+        let programs = vec![
+            program(ProgramsBank::User, 0, "Clean", 1),
+            program(ProgramsBank::User, 5, "Crunch", 2),
+        ];
+
+        jstation.import_bank(&programs).expect("import succeeds");
+
+        assert_eq!(jstation.programs.len(), 2);
+
+        for prog in &programs {
+            let stored = jstation.programs.get(&prog.id()).expect("program stored");
+            assert_eq!(stored.name(), prog.name());
+            assert_eq!(
+                stored.data().serialize().collect::<Vec<_>>(),
+                prog.data().serialize().collect::<Vec<_>>()
+            );
+        }
+    }
+
+    #[test]
+    fn import_bank_pushes_current_program() {
+        let mut jstation = jstation();
+        let id = ProgramId::new_user(ProgramNb::try_from(2).expect("valid number"));
+        let prog = program(ProgramsBank::User, 2, "Lead", 7);
+
+        jstation.cur_prog_id = Some(id);
+        jstation
+            .programs
+            .insert(id, Program::new(id, program_data("Old", 3)));
+
+        // Not connected, so the push fails after the dsp and bank are updated
+        let err = jstation
+            .import_bank(&[prog])
+            .expect_err("push fails when disconnected");
+        assert!(is_not_connected(&err), "unexpected error: {err:?}");
+
+        let stored = jstation.programs.get(&id).expect("program stored");
+        assert_eq!(stored.name(), "Lead");
+        assert!(!jstation.dsp.has_changed(stored.data()));
+    }
+
+    #[test]
+    fn import_program_without_current_program_is_noop() {
+        let mut jstation = jstation();
+        let prog = program(ProgramsBank::User, 0, "Solo", 9);
+
+        jstation.import_program(&prog).expect("no current program");
+
+        assert!(jstation.programs.is_empty());
+    }
+
+    #[test]
+    fn import_program_replaces_current_program() {
+        let mut jstation = jstation();
+        let id = ProgramId::new_user(ProgramNb::try_from(4).expect("valid number"));
+        jstation.cur_prog_id = Some(id);
+        jstation
+            .programs
+            .insert(id, Program::new(id, program_data("Old", 3)));
+
+        let prog = program(ProgramsBank::User, 0, "Solo", 9);
+        let err = jstation
+            .import_program(&prog)
+            .expect_err("push fails when disconnected");
+        assert!(is_not_connected(&err), "unexpected error: {err:?}");
+
+        let stored = jstation.programs.get(&id).expect("program stored");
+        assert_eq!(stored.id(), id);
+        assert_eq!(stored.name(), "Solo");
+    }
+
+    #[test]
+    fn export_bank_round_trip() {
+        let mut jstation = jstation();
+        let programs = vec![
+            program(ProgramsBank::User, 1, "Clean", 1),
+            program(ProgramsBank::User, 8, "Crunch", 2),
+        ];
+        jstation.import_bank(&programs).expect("import succeeds");
+
+        let bytes = jstation.export_bank();
+
+        let Dump::Bank(parsed) = Dump::parse(&bytes).expect("valid bank payload") else {
+            panic!("expected a bank payload");
+        };
+
+        assert_eq!(parsed.len(), programs.len());
+
+        for (parsed, prog) in parsed.iter().zip(programs.iter()) {
+            assert_eq!(parsed.id(), prog.id());
+            assert_eq!(parsed.name(), prog.name());
+        }
+    }
+
+    #[test]
+    fn export_program_isolated() {
+        let mut jstation = jstation();
+        assert!(jstation.export_program().is_none());
+
+        let id = ProgramId::new_user(ProgramNb::try_from(6).expect("valid number"));
+        let prog = program(ProgramsBank::User, 6, "Solo", 5);
+        jstation.programs.insert(id, prog);
+        jstation.cur_prog_id = Some(id);
+
+        let bytes = jstation.export_program().expect("current program");
+
+        let Dump::Program(parsed) = Dump::parse(&bytes).expect("valid program payload") else {
+            panic!("expected a program payload");
+        };
+
+        assert_eq!(parsed.id().nb(), ProgramNb::default());
+        assert_eq!(parsed.id().bank(), ProgramsBank::User);
+        assert_eq!(parsed.name(), "Solo");
     }
 }
