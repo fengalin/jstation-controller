@@ -18,6 +18,9 @@
 //! - `SPIKE_PANEL`: open a modal before capturing (`midi`, `store`, `utility`,
 //!   `tuner`, `import_export`)
 //! - `SPIKE_BANK`: select a programs bank before capturing (`user`, `factory`)
+//! - `SPIKE_CONFIRM_BANK`: path of a bank dump file, opens its import
+//!   confirmation before capturing
+//! - `SPIKE_CONFIRM_PROGRAM`: same for a single program dump file
 
 use std::time::{Duration, Instant};
 
@@ -54,32 +57,11 @@ fn headless_screenshot() {
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(20);
-    let start = Instant::now();
 
-    while start.elapsed() < Duration::from_secs(secs) {
-        if let Some(event) = receiver.try_next().ok().flatten() {
-            match event {
-                Event::Action(action) => emulator.perform(&program, action),
-                Event::Failed(instruction) => panic!("instruction failed: {instruction}"),
-                Event::Ready => {}
-            }
-        } else {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
-
-    if let Ok(bank) = std::env::var("SPIKE_BANK") {
-        let message = match bank.as_str() {
-            "user" => Some(super::Message::SelectProgramsBank(ProgramsBank::User)),
-            "factory" => Some(super::Message::SelectProgramsBank(ProgramsBank::Factory)),
-            _ => None,
-        };
-        if let Some(message) = message {
-            emulator.update(&program, message);
-
-            // Allow time for a factory bank download to complete.
+    macro_rules! pump {
+        ($duration:expr) => {
             let start = Instant::now();
-            while start.elapsed() < Duration::from_secs(secs) {
+            while start.elapsed() < $duration {
                 if let Some(event) = receiver.try_next().ok().flatten() {
                     match event {
                         Event::Action(action) => emulator.perform(&program, action),
@@ -92,6 +74,22 @@ fn headless_screenshot() {
                     std::thread::sleep(Duration::from_millis(1));
                 }
             }
+        };
+    }
+
+    pump!(Duration::from_secs(secs));
+
+    if let Ok(bank) = std::env::var("SPIKE_BANK") {
+        let message = match bank.as_str() {
+            "user" => Some(super::Message::SelectProgramsBank(ProgramsBank::User)),
+            "factory" => Some(super::Message::SelectProgramsBank(ProgramsBank::Factory)),
+            _ => None,
+        };
+        if let Some(message) = message {
+            emulator.update(&program, message);
+
+            // Allow time for a factory bank download to complete.
+            pump!(Duration::from_secs(secs));
         }
     }
 
@@ -106,21 +104,18 @@ fn headless_screenshot() {
         };
         if let Some(message) = message {
             emulator.update(&program, message);
+            pump!(Duration::from_millis(300));
+        }
+    }
 
-            let start = Instant::now();
-            while start.elapsed() < Duration::from_millis(300) {
-                if let Some(event) = receiver.try_next().ok().flatten() {
-                    match event {
-                        Event::Action(action) => emulator.perform(&program, action),
-                        Event::Failed(instruction) => {
-                            panic!("instruction failed: {instruction}")
-                        }
-                        Event::Ready => {}
-                    }
-                } else {
-                    std::thread::sleep(Duration::from_millis(1));
-                }
-            }
+    for (var, kind) in [
+        ("SPIKE_CONFIRM_BANK", super::DumpKind::Bank),
+        ("SPIKE_CONFIRM_PROGRAM", super::DumpKind::Program),
+    ] {
+        if let Ok(path) = std::env::var(var) {
+            emulator.update(&program, super::Message::ShowImportExport);
+            emulator.update(&program, super::Message::Import(kind, Some(path.into())));
+            pump!(Duration::from_millis(300));
         }
     }
 

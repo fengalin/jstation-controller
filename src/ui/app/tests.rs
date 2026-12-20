@@ -12,79 +12,87 @@ fn temp_dump_file(test: &str, bytes: &[u8]) -> PathBuf {
 }
 
 #[test]
-fn read_bank_dump_file() {
+fn read_pending_bank_import() {
     let programs = vec![
         program(ProgramsBank::User, 0, "Clean", 1),
         program(ProgramsBank::User, 1, "Crunch", 2),
     ];
     let path = temp_dump_file("bank", &Dump::build_from_bank(&programs));
 
-    let result = Dump::read(DumpKind::Bank, &path);
+    let result = PendingImport::read(DumpKind::Bank, &path);
     std::fs::remove_file(&path).expect("remove temp dump file");
 
-    let Dump::Bank(imported) = result.expect("read bank dump file") else {
+    let PendingImport::Bank {
+        path: import_path,
+        programs: imported,
+    } = result.expect("read bank dump file")
+    else {
         panic!("expected a bank dump file");
     };
+    assert_eq!(import_path, path);
     assert_eq!(imported.len(), 2);
     assert_eq!(imported[0].name(), "Clean");
     assert_eq!(imported[1].name(), "Crunch");
 }
 
 #[test]
-fn read_program_dump_file() {
+fn read_pending_program_import() {
     let prog = program(ProgramsBank::User, 0, "Bluesy Delay", 3);
     let path = temp_dump_file("program", &Dump::build_from_program(&prog));
 
-    let result = Dump::read(DumpKind::Program, &path);
+    let result = PendingImport::read(DumpKind::Program, &path);
     std::fs::remove_file(&path).expect("remove temp dump file");
 
-    let Dump::Program(imported) = result.expect("read program dump file") else {
+    let PendingImport::Program {
+        program: imported, ..
+    } = result.expect("read program dump file")
+    else {
         panic!("expected a single program dump file");
     };
     assert_eq!(imported.name(), "Bluesy Delay");
 }
 
 #[test]
-fn read_bank_dump_file_as_program() {
+fn read_pending_program_import_rejects_bank_file() {
     let programs = vec![program(ProgramsBank::User, 0, "Clean", 1)];
     let path = temp_dump_file("bank-as-program", &Dump::build_from_bank(&programs));
 
-    let result = Dump::read(DumpKind::Program, &path);
+    let result = PendingImport::read(DumpKind::Program, &path);
     std::fs::remove_file(&path).expect("remove temp dump file");
 
     assert!(matches!(result, Err(Error::NotProgramDumpFile { .. })));
 }
 
 #[test]
-fn read_program_dump_file_as_bank() {
+fn read_pending_bank_import_rejects_program_file() {
     let prog = program(ProgramsBank::User, 0, "Bluesy Delay", 3);
     let path = temp_dump_file("program-as-bank", &Dump::build_from_program(&prog));
 
-    let result = Dump::read(DumpKind::Bank, &path);
+    let result = PendingImport::read(DumpKind::Bank, &path);
     std::fs::remove_file(&path).expect("remove temp dump file");
 
     assert!(matches!(result, Err(Error::NotBankDumpFile { .. })));
 }
 
 #[test]
-fn read_invalid_dump_file() {
+fn read_pending_import_rejects_invalid_file() {
     let path = temp_dump_file("invalid", b"not a dump file");
 
-    let result = Dump::read(DumpKind::Bank, &path);
+    let result = PendingImport::read(DumpKind::Bank, &path);
     std::fs::remove_file(&path).expect("remove temp dump file");
 
     assert!(matches!(result, Err(Error::ParseDumpFile { .. })));
 }
 
 #[test]
-fn read_missing_dump_file() {
+fn read_pending_import_rejects_missing_file() {
     let path = std::env::temp_dir().join(format!(
         "jstation-controller-{}-missing.syx",
         std::process::id()
     ));
 
     assert!(matches!(
-        Dump::read(DumpKind::Bank, &path),
+        PendingImport::read(DumpKind::Bank, &path),
         Err(Error::ReadDumpFile { .. })
     ));
 }
