@@ -583,8 +583,11 @@ impl App {
                         .get_program(prog_id)
                         .map(|prog| format!("{} {}", prog_id.nb(), prog.name()))
                 });
+                // Avoid device operations while a factory bank download is running
+                let download_in_progress = self.jstation.factory_download_in_progress();
                 // The device rejects writes to the read-only factory bank
-                let can_import = self.jstation.programs_bank().is_user();
+                let can_import = self.jstation.programs_bank().is_user() && !download_in_progress;
+                let can_export = !download_in_progress;
 
                 let action_button = |label: String, message: Message, enabled: bool| {
                     let button = ui::button(label)
@@ -610,7 +613,7 @@ impl App {
                         action_button(
                             "Export bank...".to_string(),
                             PickExport(DumpKind::Bank),
-                            true,
+                            can_export,
                         ),
                         space().height(Length::Fixed(20f32)),
                         action_button(
@@ -628,7 +631,7 @@ impl App {
                                 |prog| format!("Export program {prog}..."),
                             ),
                             PickExport(DumpKind::Program),
-                            cur_prog.is_some(),
+                            can_export && cur_prog.is_some(),
                         ),
                     ],
                     HideModal,

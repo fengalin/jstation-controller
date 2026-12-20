@@ -76,6 +76,22 @@ fn headless_screenshot() {
         };
         if let Some(message) = message {
             emulator.update(&program, message);
+
+            // Allow time for a factory bank download to complete.
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_secs(secs) {
+                if let Some(event) = receiver.try_next().ok().flatten() {
+                    match event {
+                        Event::Action(action) => emulator.perform(&program, action),
+                        Event::Failed(instruction) => {
+                            panic!("instruction failed: {instruction}")
+                        }
+                        Event::Ready => {}
+                    }
+                } else {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            }
         }
     }
 
