@@ -35,6 +35,7 @@ pub struct JStation {
     programs: BTreeMap<ProgramId, Program>,
     cur_prog_id: Option<ProgramId>,
     has_changed: bool,
+    pending_factory_request: Option<ProgramId>,
 }
 
 impl JStation {
@@ -46,6 +47,7 @@ impl JStation {
             programs: BTreeMap::new(),
             cur_prog_id: None,
             has_changed: false,
+            pending_factory_request: None,
         }
     }
 
@@ -68,6 +70,30 @@ impl JStation {
         if let Some(cur_prog) = cur_prog {
             self.has_changed = self.dsp.has_changed(cur_prog.data());
         }
+    }
+
+    fn next_missing_factory_program(&self) -> Option<ProgramId> {
+        ProgramNb::enumerate()
+            .map(ProgramId::new_factory)
+            .find(|prog_id| !self.programs.contains_key(prog_id))
+    }
+
+    fn start_factory_download(&mut self) {
+        if !self.bank.is_factory() || self.pending_factory_request.is_some() {
+            return;
+        }
+
+        if let Some(prog_id) = self.next_missing_factory_program() {
+            match self.iface.request_program(prog_id) {
+                Ok(()) => self.pending_factory_request = Some(prog_id),
+                Err(err) => log::error!("Factory download request failed: {err}"),
+            }
+        }
+    }
+
+    fn advance_factory_download(&mut self) {
+        self.pending_factory_request = None;
+        self.start_factory_download();
     }
 }
 
@@ -102,6 +128,10 @@ impl JStationImpl for JStation {
         self.bank
     }
 
+    fn factory_download_in_progress(&self) -> bool {
+        self.pending_factory_request.is_some()
+    }
+
     fn get_program(&self, prog_id: ProgramId) -> Option<&Program> {
         self.programs.get(&prog_id)
     }
@@ -116,6 +146,7 @@ impl JStationImpl for JStation {
         self.programs.clear();
         self.cur_prog_id = None;
         self.has_changed = false;
+        self.pending_factory_request = None;
     }
 
     fn handle_device(&mut self, msg: Message) -> Result<(), Error> {
@@ -154,11 +185,18 @@ impl JStationImpl for JStation {
                     }
                     ProgramIndicesResp(_) => (),
                     OneProgramResp(resp) => {
-                        if self.cur_prog_id.is_some() {
+                        let prog_id = resp.prog.id();
+                        let download_response = self.pending_factory_request == Some(prog_id);
+
+                        if !download_response && self.cur_prog_id.is_some() {
                             self.dsp.set_from(resp.prog.data())?;
                         }
 
-                        self.programs.insert(resp.prog.id(), resp.prog);
+                        self.programs.insert(prog_id, resp.prog);
+
+                        if download_response {
+                            self.advance_factory_download();
+                        }
                     }
                     ProgramUpdateResp(resp) => {
                         self.dsp.set_from(&resp.prog_data)?;
@@ -206,6 +244,7 @@ impl JStationImpl for JStation {
                         self.bank = prog_id.bank();
 
                         self.load_prog(prog_id)?;
+                        self.start_factory_download();
                     }
                 }
             }
@@ -336,6 +375,7 @@ impl JStationImpl for JStation {
 
     fn select_bank(&mut self, bank: ProgramsBank) {
         self.bank = bank;
+        self.start_factory_download();
     }
 
     fn update_param(&mut self, param: dsp::Parameter) {
@@ -394,6 +434,11 @@ pub trait JStationImpl {
 
     fn programs_bank(&self) -> ProgramsBank {
         self.inner().programs_bank()
+    }
+
+    /// Returns whether a factory bank download is running.
+    fn factory_download_in_progress(&self) -> bool {
+        self.inner().factory_download_in_progress()
     }
 
     fn get_program(&self, prog_id: ProgramId) -> Option<&Program> {
@@ -487,6 +532,7 @@ pub trait JStationImpl {
 mod tests {
     use super::*;
     use crate::jstation::dump::tests::{program, program_data};
+    use crate::midi::Channel;
 
     fn jstation() -> JStation {
         JStation::new(Arc::from("test"))
@@ -636,6 +682,66 @@ mod tests {
         jstation.select_bank(ProgramsBank::Factory);
 
         assert!(jstation.export_bank().is_none());
+    }
+
+    #[test]
+    fn next_missing_factory_program_skips_cached() {
+        let mut jstation = jstation();
+        assert_eq!(
+            jstation.next_missing_factory_program(),
+            Some(ProgramId::new_factory(ProgramNb::default()))
+        );
+
+        jstation
+            .import_bank(&[
+                program(ProgramsBank::Factory, 0, "A", 1),
+                program(ProgramsBank::Factory, 1, "B", 2),
+            ])
+            .expect("import succeeds");
+
+        assert_eq!(
+            jstation.next_missing_factory_program(),
+            Some(ProgramId::new_factory(
+                ProgramNb::try_from(2).expect("valid program number")
+            ))
+        );
+    }
+
+    #[test]
+    fn factory_download_does_not_start_when_disconnected() {
+        let mut jstation = jstation();
+        jstation.select_bank(ProgramsBank::Factory);
+
+        assert!(!jstation.factory_download_in_progress());
+    }
+
+    #[test]
+    fn factory_download_response_is_cached_and_advances() {
+        let mut jstation = jstation();
+        let user_prog = program(ProgramsBank::User, 0, "User", 7);
+        jstation
+            .import_bank(std::slice::from_ref(&user_prog))
+            .expect("import succeeds");
+        jstation.cur_prog_id = Some(user_prog.id());
+        jstation.dsp.set_from(user_prog.data()).expect("valid data");
+        jstation.select_bank(ProgramsBank::Factory);
+
+        let prog = program(ProgramsBank::Factory, 0, "Factory", 1);
+        let prog_id = prog.id();
+        // Simulate the outstanding request of the download.
+        jstation.pending_factory_request = Some(prog_id);
+
+        let bytes = procedure::OneProgramResp::from(&prog).build_for(Channel::ALL);
+        let (_, msg) = midi::sysex::parse(&bytes).expect("valid sysex");
+        jstation
+            .handle_device(Message::SysEx(Arc::new(msg)))
+            .expect("device message handled");
+
+        assert!(jstation.programs.contains_key(&prog_id));
+        // The dsp still holds the user program, not the download response.
+        assert!(!jstation.dsp.has_changed(user_prog.data()));
+        // The next request fails (not connected), stopping the download.
+        assert!(!jstation.factory_download_in_progress());
     }
 
     #[test]
