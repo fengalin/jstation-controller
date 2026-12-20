@@ -8,8 +8,8 @@ use std::{
 
 use iced::{
     alignment,
-    widget::{column, container, row, scrollable, space, Column, Text},
-    Element, Length, Padding, Task, Theme,
+    widget::{column, container, progress_bar, row, scrollable, space, Column, Text},
+    Element, Font, Length, Padding, Task, Theme,
 };
 
 use crate::config::Config;
@@ -56,6 +56,7 @@ pub struct App {
 
     ports: Rc<RefCell<ui::midi::Ports>>,
     scanner_ctx: Option<midi::scanner::Context>,
+    starting: bool,
 
     panel: Panel,
     pending_import: Option<PendingImport>,
@@ -90,6 +91,10 @@ impl App {
 
                         return Ok(Task::done(Message::HideModal));
                     }
+                    EndBankDumpResp(_) => {
+                        self.starting = false;
+                        self.jstation.handle_device(SysEx(sysex))?
+                    }
                     _ => self.jstation.handle_device(SysEx(sysex))?,
                 }
             }
@@ -102,6 +107,7 @@ impl App {
                 if self.scanner_ctx.is_none() {
                     self.jstation.clear();
                     self.ports.borrow_mut().set_disconnected();
+                    self.starting = false;
                     self.panel = Panel::MidiConnection;
 
                     return Err(Error::JStationNotFound);
@@ -202,6 +208,7 @@ impl App {
 
             ports: RefCell::new(ui::midi::Ports::default()).into(),
             scanner_ctx: None,
+            starting: true,
 
             panel: Panel::default(),
             pending_import: None,
@@ -235,7 +242,10 @@ impl App {
                     self.clear_status();
                     return cmd;
                 }
-                Err(err) => Err(err),
+                Err(err) => {
+                    self.starting = false;
+                    Err(err)
+                }
             },
             Parameter(param) => {
                 self.jstation.update_param(param);
@@ -275,6 +285,8 @@ impl App {
 
                 if self.scanner_ctx.is_none() {
                     self.set_status("Couldn't scan for J-Station");
+                    self.starting = false;
+                    self.panel = Panel::MidiConnection;
                 }
 
                 return Task::none();
@@ -424,6 +436,13 @@ impl App {
 
     pub fn view(&self) -> Element<'_, Message> {
         use Message::*;
+
+        if self.starting
+            || self.jstation.bank_dump_in_progress()
+            || self.jstation.factory_download_in_progress()
+        {
+            return self.loading_view();
+        }
 
         let content: Element<_> = match self.panel {
             Panel::Main => {
@@ -766,6 +785,53 @@ impl App {
         } else {
             content
         }
+    }
+
+    fn loading_view(&self) -> Element<'_, Message> {
+        let total = ProgramNb::enumerate().count();
+        let (text, loaded) = if self.jstation.bank_dump_in_progress() {
+            let loaded = self.loaded_program_count(ProgramsBank::User);
+            (
+                format!("Loading user programs... {loaded} / {total}"),
+                Some(loaded),
+            )
+        } else if self.jstation.factory_download_in_progress() {
+            let loaded = self.loaded_program_count(ProgramsBank::Factory);
+            (
+                format!("Loading factory presets... {loaded} / {total}"),
+                Some(loaded),
+            )
+        } else {
+            ("Connecting to J-Station...".to_string(), None)
+        };
+
+        let mut content = column![Text::new(text).size(18).font(Font::MONOSPACE)]
+            .align_x(alignment::Horizontal::Center);
+        if let Some(loaded) = loaded {
+            content = content.push(space().height(Length::Fixed(20f32))).push(
+                progress_bar(0.0..=total as f32, loaded as f32)
+                    .style(style::progress_bar_style)
+                    .length(Length::Fixed(300f32))
+                    .girth(Length::Fixed(8f32)),
+            );
+        }
+
+        container(content)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .center_x(Length::Fill)
+            .center_y(Length::Fill)
+            .into()
+    }
+
+    fn loaded_program_count(&self, bank: ProgramsBank) -> usize {
+        ProgramNb::enumerate()
+            .filter(|nb| {
+                self.jstation
+                    .get_program(ProgramId::new(bank, *nb))
+                    .is_some()
+            })
+            .count()
     }
 }
 

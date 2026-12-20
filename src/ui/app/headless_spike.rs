@@ -18,6 +18,9 @@
 //! - `SPIKE_PANEL`: open a modal before capturing (`midi`, `store`, `utility`,
 //!   `tuner`, `import_export`)
 //! - `SPIKE_BANK`: select a programs bank before capturing (`user`, `factory`)
+//! - `SPIKE_BANK_PUMP_MS`: pump duration after a bank selection, in
+//!   milliseconds (default: `SPIKE_SECS` seconds). Use a short value to
+//!   capture while a factory bank download is still running
 //! - `SPIKE_CONFIRM_BANK`: path of a bank dump file, opens its import
 //!   confirmation before capturing
 //! - `SPIKE_CONFIRM_PROGRAM`: same for a single program dump file
@@ -90,8 +93,14 @@ fn headless_screenshot() {
         if let Some(message) = message {
             emulator.update(&program, message);
 
+            let pump_ms = std::env::var("SPIKE_BANK_PUMP_MS")
+                .ok()
+                .and_then(|value| value.parse().ok())
+                .map(Duration::from_millis)
+                .unwrap_or(Duration::from_secs(secs));
+
             // Allow time for a factory bank download to complete.
-            pump!(Duration::from_secs(secs));
+            pump!(pump_ms);
         }
     }
 

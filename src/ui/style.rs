@@ -4,7 +4,7 @@
 //! and the built-in appearances are plain functions (e.g. `button::primary`).
 
 use iced::{
-    widget::{button, checkbox, container, radio, toggler},
+    widget::{button, checkbox, container, progress_bar, radio, toggler},
     Background, Border, Color, Theme,
 };
 
@@ -212,4 +212,14 @@ pub fn toggler_style(theme: &Theme, status: toggler::Status) -> toggler::Style {
     }
 
     style
+}
+
+pub fn progress_bar_style(theme: &Theme) -> progress_bar::Style {
+    let base = progress_bar::primary(theme);
+
+    progress_bar::Style {
+        // Same red as the on/off togglers
+        bar: Background::Color(Color::from_rgb(0.55, 0.0, 0.0)),
+        ..base
+    }
 }
