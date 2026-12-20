@@ -36,6 +36,23 @@ pub struct JStation {
     cur_prog_id: Option<ProgramId>,
     has_changed: bool,
     pending_factory_request: Option<ProgramId>,
+    restore: Option<Restore>,
+    restore_outcome: Option<Result<usize, Error>>,
+}
+
+/// A bank restore being written to the device, one program at a time.
+struct Restore {
+    programs: Vec<Program>,
+    /// Index of the program being stored, waiting for its acknowledgment.
+    next: usize,
+}
+
+/// Progress of a bank restore running on the device.
+pub struct RestoreProgress<'a> {
+    /// 1-based index of the program being stored.
+    pub current: usize,
+    pub total: usize,
+    pub name: &'a str,
 }
 
 impl JStation {
@@ -48,6 +65,8 @@ impl JStation {
             cur_prog_id: None,
             has_changed: false,
             pending_factory_request: None,
+            restore: None,
+            restore_outcome: None,
         }
     }
 
@@ -79,7 +98,11 @@ impl JStation {
     }
 
     fn start_factory_download(&mut self) {
-        if !self.bank.is_factory() || self.pending_factory_request.is_some() {
+        // Downloads and restores must not interleave on the device
+        if !self.bank.is_factory()
+            || self.pending_factory_request.is_some()
+            || self.restore.is_some()
+        {
             return;
         }
 
@@ -94,6 +117,61 @@ impl JStation {
     fn advance_factory_download(&mut self) {
         self.pending_factory_request = None;
         self.start_factory_download();
+    }
+
+    fn store_program(&mut self, prog: &Program) -> Result<(), Error> {
+        if prog.id().bank().is_factory() {
+            return Err(Error::FactoryBankReadOnly);
+        }
+
+        self.iface.store_program(prog)
+    }
+
+    fn advance_restore(&mut self) {
+        let Some(mut restore) = self.restore.take() else {
+            return;
+        };
+
+        let acked = &restore.programs[restore.next..restore.next + 1];
+        if let Err(err) = self.merge_programs(acked) {
+            log::error!("Restore import failed: {err}");
+            self.restore_outcome = Some(Err(err));
+            return;
+        }
+        restore.next += 1;
+
+        if restore.next < restore.programs.len() {
+            match self.store_program(&restore.programs[restore.next]) {
+                Ok(()) => self.restore = Some(restore),
+                Err(err) => {
+                    log::error!("Restore store failed: {err}");
+                    self.restore_outcome = Some(Err(err));
+                }
+            }
+        } else {
+            self.restore_outcome = Some(Ok(restore.programs.len()));
+        }
+    }
+
+    /// Merges `programs` into the program cache, keyed by their own ids.
+    ///
+    /// When the current program is among them, applies its data to the dsp.
+    /// Does not write to the device.
+    fn merge_programs(&mut self, programs: &[Program]) -> Result<(), Error> {
+        for prog in programs {
+            let id = prog.id();
+            self.programs
+                .insert(id, Program::new(id, prog.data().clone()));
+
+            if self.cur_prog_id == Some(id) {
+                let prog = self.programs.get(&id).expect("program inserted above");
+                self.dsp.set_from(prog.data())?;
+            }
+        }
+
+        self.update_has_changed();
+
+        Ok(())
     }
 }
 
@@ -147,6 +225,8 @@ impl JStationImpl for JStation {
         self.cur_prog_id = None;
         self.has_changed = false;
         self.pending_factory_request = None;
+        self.restore = None;
+        self.restore_outcome = None;
     }
 
     fn handle_device(&mut self, msg: Message) -> Result<(), Error> {
@@ -156,10 +236,13 @@ impl JStationImpl for JStation {
                 use Procedure::*;
                 match Arc::try_unwrap(sysex).unwrap().proc {
                     NotifyStore(resp) => {
-                        let prog_id = ProgramId::new_user(resp.nb);
-                        self.cur_prog_id = Some(prog_id);
-                        self.iface.request_program(prog_id).expect("Not connected");
-                        self.has_changed = false;
+                        // Stores are paced by their Ok acks while restoring
+                        if self.restore.is_none() {
+                            let prog_id = ProgramId::new_user(resp.nb);
+                            self.cur_prog_id = Some(prog_id);
+                            self.iface.request_program(prog_id).expect("Not connected");
+                            self.has_changed = false;
+                        }
                     }
                     NotifyUtility(_) => {
                         self.iface
@@ -223,7 +306,13 @@ impl JStationImpl for JStation {
                         self.iface.program_update_req()?;
                     }
                     ToMessageResp(resp) => match resp.res {
-                        Ok(req_proc) => log::debug!("Proc. x{req_proc:02x}: Ok"),
+                        Ok(req_proc) => {
+                            log::debug!("Proc. x{req_proc:02x}: Ok");
+
+                            if req_proc == procedure::OneProgramResp::ID {
+                                self.advance_restore();
+                            }
+                        }
                         Err(err) => panic!("{err}"),
                     },
                     other => {
@@ -293,33 +382,15 @@ impl JStationImpl for JStation {
         Ok(())
     }
 
-    fn import_bank(&mut self, programs: &[Program]) -> Result<(), Error> {
-        for prog in programs {
-            let id = prog.id();
-            self.programs
-                .insert(id, Program::new(id, prog.data().clone()));
-
-            if self.cur_prog_id == Some(id) {
-                let prog = self.programs.get(&id).expect("program inserted above");
-
-                if self.dsp.has_changed(prog.data()) {
-                    self.dsp.set_from(prog.data())?;
-                    self.iface.store_program(prog)?;
-                }
-            }
-        }
-
-        self.update_has_changed();
-
-        Ok(())
-    }
-
     fn import_program(&mut self, program: &Program) -> Result<(), Error> {
         let Some(cur_prog_id) = self.cur_prog_id else {
             log::debug!("No current program to import into");
 
             return Ok(());
         };
+        if cur_prog_id.bank().is_factory() {
+            return Err(Error::FactoryBankReadOnly);
+        }
 
         self.programs.insert(
             cur_prog_id,
@@ -339,6 +410,49 @@ impl JStationImpl for JStation {
         self.update_has_changed();
 
         Ok(())
+    }
+
+    fn start_restore(&mut self, programs: &[Program]) -> Result<(), Error> {
+        if self.factory_download_in_progress() {
+            return Err(Error::FactoryDownloadInProgress);
+        }
+        assert!(self.restore.is_none(), "restore already running");
+
+        if programs.iter().any(|prog| prog.id().bank().is_factory()) {
+            return Err(Error::FactoryBankReadOnly);
+        }
+        let first = programs.first().expect("no programs to restore");
+
+        self.store_program(first)?;
+        self.restore = Some(Restore {
+            programs: programs
+                .iter()
+                .map(|prog| Program::new(prog.id(), prog.data().clone()))
+                .collect(),
+            next: 0,
+        });
+
+        Ok(())
+    }
+
+    fn cancel_restore(&mut self) {
+        self.restore = None;
+    }
+
+    fn restore_progress(&self) -> Option<RestoreProgress<'_>> {
+        self.restore.as_ref().map(|restore| {
+            let prog = &restore.programs[restore.next];
+
+            RestoreProgress {
+                current: restore.next + 1,
+                total: restore.programs.len(),
+                name: prog.name(),
+            }
+        })
+    }
+
+    fn take_restore_outcome(&mut self) -> Option<Result<usize, Error>> {
+        self.restore_outcome.take()
     }
 
     fn export_bank(&self) -> Option<Vec<u8>> {
@@ -480,20 +594,35 @@ pub trait JStationImpl {
         self.inner_mut().store_to(nb)
     }
 
-    /// Merges imported programs into the bank.
-    ///
-    /// When the current program is among them, applies its data to the dsp
-    /// and pushes it to the device if it differs from the current state.
-    fn import_bank(&mut self, programs: &[Program]) -> Result<(), Error> {
-        self.inner_mut().import_bank(programs)
-    }
-
     /// Replaces the current program with an imported one.
     ///
     /// Pushes the imported data to the device when it differs from the current state.
     /// Does nothing when no program is current.
     fn import_program(&mut self, program: &Program) -> Result<(), Error> {
         self.inner_mut().import_program(program)
+    }
+
+    /// Starts restoring `programs` on the device, one store at a time.
+    ///
+    /// Advances on each store acknowledgment. Fails when a factory bank
+    /// download is running or a program targets the read-only factory bank.
+    fn start_restore(&mut self, programs: &[Program]) -> Result<(), Error> {
+        self.inner_mut().start_restore(programs)
+    }
+
+    /// Cancels the running restore, leaving the device half restored.
+    fn cancel_restore(&mut self) {
+        self.inner_mut().cancel_restore();
+    }
+
+    /// Returns the progress of the running restore, if any.
+    fn restore_progress(&self) -> Option<RestoreProgress<'_>> {
+        self.inner().restore_progress()
+    }
+
+    /// Takes the outcome of a finished restore, if any.
+    fn take_restore_outcome(&mut self) -> Option<Result<usize, Error>> {
+        self.inner_mut().take_restore_outcome()
     }
 
     /// Builds a J-Edit bank dump payload from the selected bank's loaded programs.
@@ -555,14 +684,14 @@ mod tests {
     }
 
     #[test]
-    fn import_bank_merges_programs() {
+    fn merge_programs_into_cache() {
         let mut jstation = jstation();
         let programs = vec![
             program(ProgramsBank::User, 0, "Clean", 1),
             program(ProgramsBank::User, 5, "Crunch", 2),
         ];
 
-        jstation.import_bank(&programs).expect("import succeeds");
+        jstation.merge_programs(&programs).expect("import succeeds");
 
         assert_eq!(jstation.programs.len(), 2);
 
@@ -577,7 +706,7 @@ mod tests {
     }
 
     #[test]
-    fn import_bank_pushes_current_program() {
+    fn merge_programs_updates_current_program() {
         let mut jstation = jstation();
         let id = ProgramId::new_user(ProgramNb::try_from(2).expect("valid number"));
         let prog = program(ProgramsBank::User, 2, "Lead", 7);
@@ -587,11 +716,8 @@ mod tests {
             .programs
             .insert(id, Program::new(id, program_data("Old", 3)));
 
-        // Not connected, so the push fails after the dsp and bank are updated
-        let err = jstation
-            .import_bank(&[prog])
-            .expect_err("push fails when disconnected");
-        assert!(is_not_connected(&err), "unexpected error: {err:?}");
+        // No connection needed, merge_programs does not write to the device
+        jstation.merge_programs(&[prog]).expect("import succeeds");
 
         let stored = jstation.programs.get(&id).expect("program stored");
         assert_eq!(stored.name(), "Lead");
@@ -629,13 +755,107 @@ mod tests {
     }
 
     #[test]
+    fn import_program_refused_for_factory_current() {
+        let mut jstation = jstation();
+        jstation.cur_prog_id = Some(ProgramId::new_factory(ProgramNb::default()));
+        let prog = program(ProgramsBank::User, 0, "Solo", 9);
+
+        assert!(matches!(
+            jstation.import_program(&prog),
+            Err(Error::FactoryBankReadOnly)
+        ));
+        assert!(jstation.programs.is_empty());
+    }
+
+    fn store_ack() -> Message {
+        let bytes = procedure::ToMessageResp {
+            res: Ok(procedure::OneProgramResp::ID),
+        }
+        .build_for(Channel::ALL);
+        let (_, msg) = midi::sysex::parse(&bytes).expect("valid sysex");
+
+        Message::SysEx(Arc::new(msg))
+    }
+
+    #[test]
+    fn restore_advances_on_store_ack() {
+        let mut jstation = jstation();
+        let programs = vec![
+            program(ProgramsBank::User, 0, "A", 1),
+            program(ProgramsBank::User, 1, "B", 2),
+        ];
+        // Simulate a running restore with the first store in flight.
+        jstation.restore = Some(Restore { programs, next: 0 });
+
+        jstation.handle_device(store_ack()).expect("ack handled");
+
+        let first = ProgramId::new_user(ProgramNb::default());
+        assert!(jstation.programs.contains_key(&first));
+        // The next store fails (not connected), ending the restore with an error.
+        assert!(jstation.restore.is_none());
+        assert!(matches!(jstation.take_restore_outcome(), Some(Err(_))));
+    }
+
+    #[test]
+    fn restore_completes_after_last_ack() {
+        let mut jstation = jstation();
+        jstation.restore = Some(Restore {
+            programs: vec![program(ProgramsBank::User, 0, "A", 1)],
+            next: 0,
+        });
+
+        jstation.handle_device(store_ack()).expect("ack handled");
+
+        assert!(jstation.restore.is_none());
+        assert!(matches!(jstation.take_restore_outcome(), Some(Ok(1))));
+    }
+
+    #[test]
+    fn cancel_restore_ignores_late_ack() {
+        let mut jstation = jstation();
+        jstation.restore = Some(Restore {
+            programs: vec![program(ProgramsBank::User, 0, "A", 1)],
+            next: 0,
+        });
+
+        jstation.cancel_restore();
+        jstation.handle_device(store_ack()).expect("ack handled");
+
+        assert!(jstation.restore.is_none());
+        assert!(jstation.take_restore_outcome().is_none());
+    }
+
+    #[test]
+    fn start_restore_refused_during_factory_download() {
+        let mut jstation = jstation();
+        jstation.pending_factory_request = Some(ProgramId::new_factory(ProgramNb::default()));
+        let prog = program(ProgramsBank::User, 0, "A", 1);
+
+        assert!(matches!(
+            jstation.start_restore(std::slice::from_ref(&prog)),
+            Err(Error::FactoryDownloadInProgress)
+        ));
+    }
+
+    #[test]
+    fn start_restore_refused_for_factory_programs() {
+        let mut jstation = jstation();
+        let prog = program(ProgramsBank::Factory, 0, "A", 1);
+
+        assert!(matches!(
+            jstation.start_restore(std::slice::from_ref(&prog)),
+            Err(Error::FactoryBankReadOnly)
+        ));
+    }
+
+    #[test]
     fn export_bank_round_trip() {
         let mut jstation = jstation();
         let programs = vec![
             program(ProgramsBank::User, 1, "Clean", 1),
             program(ProgramsBank::User, 8, "Crunch", 2),
         ];
-        jstation.import_bank(&programs).expect("import succeeds");
+        jstation.merge_programs(&programs).expect("import succeeds");
 
         let bytes = jstation.export_bank().expect("user bank programs loaded");
 
@@ -658,7 +878,7 @@ mod tests {
             program(ProgramsBank::User, 1, "Clean", 1),
             program(ProgramsBank::Factory, 1, "Factory Clean", 2),
         ];
-        jstation.import_bank(&programs).expect("import succeeds");
+        jstation.merge_programs(&programs).expect("import succeeds");
 
         let bytes = jstation.export_bank().expect("user bank programs loaded");
         let Dump::Bank(parsed) = Dump::parse(&bytes).expect("valid bank payload") else {
@@ -686,7 +906,7 @@ mod tests {
     fn export_bank_none_when_selected_bank_has_no_programs() {
         let mut jstation = jstation();
         jstation
-            .import_bank(&[program(ProgramsBank::User, 1, "Clean", 1)])
+            .merge_programs(&[program(ProgramsBank::User, 1, "Clean", 1)])
             .expect("import succeeds");
         jstation.select_bank(ProgramsBank::Factory);
 
@@ -702,7 +922,7 @@ mod tests {
         );
 
         jstation
-            .import_bank(&[
+            .merge_programs(&[
                 program(ProgramsBank::Factory, 0, "A", 1),
                 program(ProgramsBank::Factory, 1, "B", 2),
             ])
@@ -729,7 +949,7 @@ mod tests {
         let mut jstation = jstation();
         let user_prog = program(ProgramsBank::User, 0, "User", 7);
         jstation
-            .import_bank(std::slice::from_ref(&user_prog))
+            .merge_programs(std::slice::from_ref(&user_prog))
             .expect("import succeeds");
         jstation.cur_prog_id = Some(user_prog.id());
         jstation.dsp.set_from(user_prog.data()).expect("valid data");

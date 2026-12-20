@@ -35,6 +35,12 @@ pub enum Error {
     #[error("Failed to identify Program update")]
     ProgramIdenticationFailure,
 
+    #[error("Factory bank is read-only")]
+    FactoryBankReadOnly,
+
+    #[error("Factory bank download in progress")]
+    FactoryDownloadInProgress,
+
     #[error("Error Parsing MIDI message")]
     Parse,
 

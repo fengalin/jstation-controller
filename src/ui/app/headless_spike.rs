@@ -21,6 +21,8 @@
 //! - `SPIKE_CONFIRM_BANK`: path of a bank dump file, opens its import
 //!   confirmation before capturing
 //! - `SPIKE_CONFIRM_PROGRAM`: same for a single program dump file
+//! - `SPIKE_RESTORE`: path of a bank dump file, starts its restore before
+//!   capturing, writing programs to the device
 
 use std::time::{Duration, Instant};
 
@@ -117,6 +119,16 @@ fn headless_screenshot() {
             emulator.update(&program, super::Message::Import(kind, Some(path.into())));
             pump!(Duration::from_millis(300));
         }
+    }
+
+    if let Ok(path) = std::env::var("SPIKE_RESTORE") {
+        emulator.update(&program, super::Message::ShowImportExport);
+        emulator.update(
+            &program,
+            super::Message::Import(super::DumpKind::Bank, Some(path.into())),
+        );
+        emulator.update(&program, super::Message::AcceptImport);
+        pump!(Duration::from_millis(300));
     }
 
     let shot = emulator.screenshot(&program, &theme, 2.0);
