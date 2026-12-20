@@ -302,8 +302,14 @@ impl JStationImpl for JStation {
         Ok(())
     }
 
-    fn export_bank(&self) -> Vec<u8> {
-        Dump::build_from_bank(self.programs.values())
+    fn export_bank(&self) -> Option<Vec<u8>> {
+        let programs = self
+            .programs
+            .values()
+            .filter(|prog| prog.id().bank() == self.bank)
+            .collect::<Vec<_>>();
+
+        (!programs.is_empty()).then(|| Dump::build_from_bank(programs))
     }
 
     fn export_program(&self) -> Option<Vec<u8>> {
@@ -442,8 +448,10 @@ pub trait JStationImpl {
         self.inner_mut().import_program(program)
     }
 
-    /// Builds a J-Edit bank dump payload from the loaded programs.
-    fn export_bank(&self) -> Vec<u8> {
+    /// Builds a J-Edit bank dump payload from the selected bank's loaded programs.
+    ///
+    /// Returns `None` when the selected bank has no loaded programs.
+    fn export_bank(&self) -> Option<Vec<u8>> {
         self.inner().export_bank()
     }
 
@@ -577,7 +585,7 @@ mod tests {
         ];
         jstation.import_bank(&programs).expect("import succeeds");
 
-        let bytes = jstation.export_bank();
+        let bytes = jstation.export_bank().expect("user bank programs loaded");
 
         let Dump::Bank(parsed) = Dump::parse(&bytes).expect("valid bank payload") else {
             panic!("expected a bank payload");
@@ -589,6 +597,45 @@ mod tests {
             assert_eq!(parsed.id(), prog.id());
             assert_eq!(parsed.name(), prog.name());
         }
+    }
+
+    #[test]
+    fn export_bank_filters_selected_bank() {
+        let mut jstation = jstation();
+        let programs = vec![
+            program(ProgramsBank::User, 1, "Clean", 1),
+            program(ProgramsBank::Factory, 1, "Factory Clean", 2),
+        ];
+        jstation.import_bank(&programs).expect("import succeeds");
+
+        let bytes = jstation.export_bank().expect("user bank programs loaded");
+        let Dump::Bank(parsed) = Dump::parse(&bytes).expect("valid bank payload") else {
+            panic!("expected a bank payload");
+        };
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].id().bank(), ProgramsBank::User);
+
+        jstation.select_bank(ProgramsBank::Factory);
+
+        let bytes = jstation
+            .export_bank()
+            .expect("factory bank programs loaded");
+        let Dump::Bank(parsed) = Dump::parse(&bytes).expect("valid bank payload") else {
+            panic!("expected a bank payload");
+        };
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].id().bank(), ProgramsBank::Factory);
+    }
+
+    #[test]
+    fn export_bank_none_when_selected_bank_has_no_programs() {
+        let mut jstation = jstation();
+        jstation
+            .import_bank(&[program(ProgramsBank::User, 1, "Clean", 1)])
+            .expect("import succeeds");
+        jstation.select_bank(ProgramsBank::Factory);
+
+        assert!(jstation.export_bank().is_none());
     }
 
     #[test]
