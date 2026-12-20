@@ -34,6 +34,19 @@ impl Button {
     fn style(self, theme: &Theme, status: button::Status) -> button::Style {
         use button::Status;
 
+        if matches!(status, Status::Disabled) {
+            // Dim the active appearance, like iced's own button styles do
+            let style = self.style(theme, Status::Active);
+
+            return button::Style {
+                background: style
+                    .background
+                    .map(|background| background.scale_alpha(0.5)),
+                text_color: style.text_color.scale_alpha(0.5),
+                ..style
+            };
+        }
+
         let base = button::primary(theme, status);
         let hovered = matches!(status, Status::Hovered);
 

@@ -15,7 +15,7 @@ fn application() -> iced::Application<
         .title(app::App::title)
         .theme(app::App::theme)
         .subscription(app::App::subscription)
-        .window_size((900, 885))
+        .window_size((925, 885))
         .settings(iced::Settings {
             id: Some("org.fengalin.jstation-controller".to_string()),
             // Render with the Fira Sans embedded by iced's `fira-sans` feature

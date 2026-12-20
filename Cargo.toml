@@ -20,6 +20,7 @@ jstation_derive = { path = "jstation_derive" }
 log = { version = "0.4", features = ["release_max_level_info"] }
 midir = "0.11"
 nom = "8"
+rfd = { version = "0.18", default-features = false, features = [ "xdg-portal" ] }
 smallvec = { version = "1.10", features = [ "const_generics", "union" ] }
 smol = "2"
 thiserror = "2.0"

@@ -16,7 +16,8 @@
 //!   tall value to capture the full scrollable content
 //! - `SPIKE_WIDTH`: viewport width in logical pixels (default: 800)
 //! - `SPIKE_PANEL`: open a modal before capturing (`midi`, `store`, `utility`,
-//!   `tuner`)
+//!   `tuner`, `import_export`)
+//! - `SPIKE_BANK`: select a programs bank before capturing (`user`, `factory`)
 
 use std::time::{Duration, Instant};
 
@@ -24,7 +25,7 @@ use iced_test::emulator::{Event, Mode};
 use iced_test::runtime::futures::futures::channel::mpsc;
 use iced_test::Emulator;
 
-use crate::jstation::data::{ProgramId, ProgramNb};
+use crate::jstation::data::{ProgramId, ProgramNb, ProgramsBank};
 use crate::jstation::prelude::*;
 
 #[test]
@@ -67,12 +68,24 @@ fn headless_screenshot() {
         }
     }
 
+    if let Ok(bank) = std::env::var("SPIKE_BANK") {
+        let message = match bank.as_str() {
+            "user" => Some(super::Message::SelectProgramsBank(ProgramsBank::User)),
+            "factory" => Some(super::Message::SelectProgramsBank(ProgramsBank::Factory)),
+            _ => None,
+        };
+        if let Some(message) = message {
+            emulator.update(&program, message);
+        }
+    }
+
     if let Ok(panel) = std::env::var("SPIKE_PANEL") {
         let message = match panel.as_str() {
             "midi" => Some(super::Message::ShowMidiConnection),
             "store" => Some(super::Message::ShowStoreTo),
             "utility" => Some(super::Message::ShowUtilitySettings),
             "tuner" => Some(super::Message::ShowTuner),
+            "import_export" => Some(super::Message::ShowImportExport),
             _ => None,
         };
         if let Some(message) = message {
