@@ -1,6 +1,6 @@
 [package]
 name = "jstation-controller"
-version = "0.3.2"
+version = "1.0.0"
 authors = ["François Laignel <fengalin@free.fr>"]
 categories = ["Multimedia"]
 keywords = ["guitar", "jstation"]
