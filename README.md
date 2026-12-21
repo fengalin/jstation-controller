@@ -11,7 +11,7 @@ alternative `*-software` package (pure `tiny-skia` backend).
 
 See the dedicated chapter below if you want to build the application from source.
 
-![jstation-controller UI](assets/screenshot_20230124.png "jstation-controller UI")
+![jstation-controller UI](assets/screenshot.png "jstation-controller UI")
 
 ## Features
 
