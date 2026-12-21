@@ -1,4 +1,4 @@
-# jstation-controller ![CI](https://github.com/fengalin/jstation-controller/workflows/CI/badge.svg)
+# jstation-controller ![CI](https://github.com/fengalin/jstation-controller/actions/workflows/package.yml/badge.svg)
 
 `jstation-controller` is a cross-platform interface to control the J-Station guitar and bass modeling and effect processing system.
 
